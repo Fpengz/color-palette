@@ -77,16 +77,52 @@ compare the predicted color with the target.” Attach the image now or when
 Chromix asks for it. Each step displays its status and results. Missing inputs
 pause the sequence. Failure and cancellation stop subsequent steps.
 
-Common requests run without inference. For other questions the selected model can
-request a sequence of tools. Numeric inputs always come from your request and
-workspace, never from the model. Mixes use the current inventory and batch size
-unless you specify a mass. After uploading a photo, select a swatch or use the most
-prevalent color by default.
+Chromix answers a request by itself, instantly and offline, only when it understands
+every word, such as “Mix 5 kg of #D8503F”. Anything else goes to the selected model.
+The model calls one tool, reads the result, then calls another or answers. It can ask
+you for a missing photo, color, reading or amount, and continues once you reply.
 
-The agent receives palette values, a sampled spectrum with its first maximum, or
-recipe estimates including ingredient names and masses. Images go to FastAPI for
-extraction. The model does not receive image pixels. The comparison uses unrounded
+Text and results appear as they arrive. You can keep typing while Chromix works:
+
+- A message sent while the model is working joins the same run.
+- A message sent during an instant request waits for it to finish.
+- **Stop waiting** ends the run and puts your text back in the message box.
+
+Dropped connections, rate limits and server errors are retried twice. If the
+connection is lost halfway through an answer, the text so far stays on screen.
+
+### Where the numbers come from
+
+The model chooses tools and inputs, but Chromix checks each input before a tool runs.
+A color, batch size or Lab reading must come from your messages, the open workspace or
+an earlier tool result. If it does not, the call is refused and the model has to
+correct it or ask you. Sentences in its answer that give an amount, dose percentage,
+temperature or screw speed from anywhere else are left out, and a note says so.
+
+This check does not judge advice in words. Treat it as a hypothesis for a controlled trial.
+
+Mixes use the current inventory, and its batch size unless you give one. After
+uploading a photo, name a swatch by number, select it, or describe it.
+
+The model receives palette values, the peak of a spectrum, and recipe estimates
+including ingredient names and masses. It sees how many materials are in the inventory
+but not their names, stock or prices until a recipe uses them. Images go to FastAPI
+for extraction, so the model does not receive pixels. The comparison uses unrounded
 Lab values from the solver. Swatch hex codes are rounded for display.
+
+### Score a model
+
+`evals/cases.json` holds 60 realistic requests, half of them in Chinese. Each is
+scored on the tools used, their inputs and the answer:
+
+```bash
+uv run python -m evals.agent --model qwen3:8b
+```
+
+Add `--only swatch` for part of the set, `--show` for every call and `--save results.json`
+to keep the events. To score a cloud model, pass `--provider` and set `CHROMIX_EVAL_KEY`.
+That sends the test requests to the provider and may be billed. Run the set before
+changing the prompt, a tool or the default model.
 
 ## Models
 
@@ -173,4 +209,4 @@ Matching records accompany local model questions.
 Cloud models receive them only when recall sharing is enabled in **Settings**.
 They do not change measurement math, trigger training or authorize dosing.
 
-The [API examples](api.md#assistant-chat) show how to send these questions directly.
+The [API examples](api.md#assistant-runs) show how to send these questions directly.

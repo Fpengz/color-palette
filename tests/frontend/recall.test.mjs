@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { indexConversation, searchContext, modelWorkspace, references } from "../../frontend/src/features/workspace/recall.mjs";
+import { indexConversation, mayShare, pastChats, searchContext, references } from "../../frontend/src/features/workspace/recall.mjs";
 
 const entries = indexConversation({
   draft: "private draft", key: "secret",
@@ -43,14 +43,13 @@ test("search excludes the active chat, unrelated evidence and false trial matche
 
 test("only bounded excerpts go to approved models and links contain no copied evidence", () => {
   const matches = searchContext(chats, "previous recipe");
-  const current = { target: "#BADA55" };
-  assert.deepEqual(JSON.parse(modelWorkspace(current, matches, "openrouter", false)), current);
-  for (const [provider, share] of [["ollama", false], ["lmstudio", false], ["qwen", true]]) {
-    const workspace = modelWorkspace(current, Array(20).fill(matches[0]), provider, share);
-    assert.ok(workspace.length <= 3000);
-    assert.match(workspace, /Ochre/);
-    assert.equal(JSON.parse(workspace).target, current.target);
-    assert.doesNotMatch(workspace, /secret|private/);
-  }
+  assert.deepEqual(["ollama", "lmstudio", "openrouter"].map(name => mayShare(name, false)), [true, true, false]);
+  assert.equal(mayShare("qwen", true), true);
+  const shared = pastChats(Array(20).fill(matches[0]));
+  assert.ok(shared.length <= 3000);
+  assert.ok(JSON.parse(shared).length > 0);
+  assert.match(shared, /Ochre/);
+  assert.doesNotMatch(shared, /secret|private/);
+  assert.equal(pastChats([]), "");
   assert.doesNotMatch(JSON.stringify(references(matches)), /Ochre|png|DA4433/);
 });

@@ -1,0 +1,107 @@
+"""The operator's open work, sent by the browser with each request."""
+
+from __future__ import annotations
+
+import json
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.agent.grounding import Evidence
+from app.api.schemas.formulation import IngredientInput
+from app.api.schemas.lab import HexColor, LabComparison, LabReading
+
+ShortText = Annotated[str, Field(max_length=200)]
+
+
+class Swatch(BaseModel):
+    hex: HexColor
+    share: float | None = Field(default=None, ge=0, le=100, allow_inf_nan=False)
+
+
+class Palette(BaseModel):
+    source: Literal["full_frame", "roi"] = "full_frame"
+    colors: list[Swatch] = Field(min_length=1, max_length=12)
+    selected: HexColor | None = None
+    file_name: ShortText = ""
+    caption: ShortText = ""
+
+
+class Dose(BaseModel):
+    name: str = Field(max_length=80)
+    mass_kg: float = Field(ge=0, le=1_000_000)
+    percentage: float | None = Field(default=None, ge=0, le=100)
+
+
+class LastRecipe(BaseModel):
+    target: HexColor
+    predicted: HexColor
+    batch_kg: float = Field(gt=0, le=1_000_000)
+    delta_e_00: float = Field(ge=0, le=1000)
+    comparison_lab: dict[Literal["target", "predicted"], tuple[float, float, float]] | None = None
+    ingredients: list[Dose] = Field(max_length=12)
+
+
+class SpectrumPeak(BaseModel):
+    peak_nm: float = Field(ge=380, le=780)
+    intensity: float = Field(ge=0, allow_inf_nan=False)
+    points: int = Field(ge=1, le=100_000)
+
+
+class Workspace(BaseModel):
+    """Structured context. Only :meth:`for_model` is ever sent to a provider."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    palette: Palette | None = None
+    readings: LabComparison | None = None
+    digital_readings: bool = False
+    baseline: LabReading | None = None
+    spectrum: SpectrumPeak | None = None
+    recipe: LastRecipe | None = None
+    inventory: list[IngredientInput] = Field(default_factory=list, max_length=12)
+    batch_kg: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    notes: str = Field(default="", max_length=800)
+    trials: str = Field(default="", max_length=1200)
+    past_chats: str = Field(default="", max_length=3000)
+
+    def for_model(self) -> str:
+        """Describe the workspace, with only a count for the material inventory."""
+        view = self.model_dump(
+            include={"readings", "digital_readings", "baseline", "spectrum", "recipe", "notes", "trials", "past_chats"},
+            exclude={"recipe": {"comparison_lab"}}, exclude_defaults=True,
+        )
+        if self.palette:
+            view["palette"] = {
+                "swatches": [
+                    {"swatch": number, "hex": color.hex, "share_percent": color.share}
+                    for number, color in enumerate(self.palette.colors, 1)
+                ],
+                "selected": self.palette.selected, "photo": self.palette.file_name,
+                "photo_description": self.palette.caption,
+            }
+        view["materials_in_inventory"] = len(self.inventory)
+        view["default_batch_kg"] = self.batch_kg
+        return json.dumps(view, ensure_ascii=False)
+
+    def add_to(self, evidence: Evidence) -> None:
+        for text in (self.notes, self.trials, self.past_chats):
+            evidence.add_text(text)
+        if self.palette:
+            for color in self.palette.colors:
+                evidence.add_color(color.hex)
+            if self.palette.selected:
+                evidence.add_color(self.palette.selected)
+        if self.readings:
+            evidence.add_reading(self.readings.target)
+            evidence.add_reading(self.readings.measured)
+        if self.baseline:
+            evidence.add_reading(self.baseline)
+        if self.batch_kg:
+            evidence.kilograms.append(self.batch_kg)
+        if self.recipe:
+            evidence.add_color(self.recipe.target)
+            evidence.add_color(self.recipe.predicted)
+            evidence.kilograms.append(self.recipe.batch_kg)
+            evidence.kilograms.extend(dose.mass_kg for dose in self.recipe.ingredients)
+            evidence.percentages.extend(d.percentage for d in self.recipe.ingredients if d.percentage is not None)

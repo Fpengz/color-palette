@@ -1,46 +1,30 @@
-import httpx
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 
+from app.agent.grounding import Evidence
+from app.agent.workspace import Workspace
 from app.main import app
 
 client = TestClient(app)
-request = {"locale": "en", "question": "What is the peak?"}
 
 
-def test_workspace_without_lab(monkeypatch):
-    async def post(self, url, **kwargs):
-        messages = kwargs["json"]["messages"]
-        assert "450" not in messages[0]["content"]
-        assert "450" in messages[1]["content"] and "resin" in messages[1]["content"]
-        assert messages[-1]["content"] == request["question"]
-        return httpx.Response(200, request=httpx.Request("POST", url),
-                              json={"message": {"content": "450 nm"}})
-
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/agent/chat", json={
-        **request, "workspace": "peak 450 nm", "memory": "resin",
-    })
-    assert response.json() == {"answer": "450 nm"}
+def test_the_model_sees_a_count_of_materials_but_not_their_details():
+    workspace = Workspace(
+        inventory=[{"name": "Secret red", "color": "#D92F26", "available_kg": 18, "cost_per_kg": 7.1}],
+        palette={"colors": [{"hex": "#EE4C3A", "share": 60}], "file_name": "cup.png"}, batch_kg=5,
+    )
+    view = json.loads(workspace.for_model())
+    assert view["materials_in_inventory"] == 1 and view["palette"]["swatches"][0]["swatch"] == 1
+    assert "Secret red" not in str(view) and "7.1" not in str(view)
 
 
-@pytest.mark.parametrize("name,status", [("emission", 200), ("unknown", 503)])
-def test_workspace_only_returns_known_tools(monkeypatch, name, status):
-    async def post(self, url, **kwargs):
-        call = {"function": {"name": name, "arguments": {"extra": 123}}}
-        return httpx.Response(200, request=httpx.Request("POST", url),
-                              json={"message": {"tool_calls": [call]}})
-
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/agent/chat", json=request)
-    assert response.status_code == status
-    if status == 200:
-        assert response.json() == {"skill": name}
-
-
-def test_workspace_limit():
-    response = client.post("/api/agent/chat", json={**request, "workspace": "x" * 3001})
-    assert response.status_code == 422
+def test_only_visible_values_count_as_evidence():
+    evidence = Evidence()
+    Workspace(palette={"colors": [{"hex": "#ee4c3a"}]}, batch_kg=5, baseline=[60, 0, 2]).add_to(evidence)
+    assert "#EE4C3A" in evidence.colors and evidence.has_mass(5) and evidence.has_reading((60, 0, 2))
+    assert "#D92F26" not in evidence.colors
 
 
 def test_hex_comparison_can_be_used_for_lab_followups():

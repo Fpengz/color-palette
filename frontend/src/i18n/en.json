@@ -464,5 +464,11 @@
   "error_spectrum_interval": "The data has a {interval_nm} nm gap. Use intervals of 10 nm or less, or enter the instrument's Lab.",
   "error_spectrum_values": "Reflectance must be between 0 and 100%. Check the selected unit.",
   "error_spectrum_too_many": "Import at most {limit} readings at once.",
-  "error_spectrum_line": "Line {line} has missing or invalid values."
+  "error_spectrum_line": "Line {line} has missing or invalid values.",
+  "error_model_interrupted": "The connection to the model dropped before the answer finished. Send the message again.",
+  "agentRetry": "The model is not responding. Trying again…",
+  "queuedMessages": "{count} waiting",
+  "fileAdded": "I added the file you asked for.",
+  "doseWithheld": "Part of the reply was left out because it gave an amount or setting that no tool calculated.",
+  "agentPartial": "This answer is incomplete. Ask me to continue."
 }

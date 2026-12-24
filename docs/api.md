@@ -92,7 +92,49 @@ curl -X POST http://127.0.0.1:8000/api/target/validate \
   -d '{"source": "hex", "hex_color": "#EE4C3A"}'
 ```
 
-## Assistant chat
+## Assistant runs
+
+`POST /api/agent/runs` answers one message. The model may call several tools first:
+
+```json
+{
+  "run_id": "0f8fad5b-d9cb-469f-a165-70867728950e",
+  "locale": "en",
+  "question": "Mix 2 kg of the second color, then check it",
+  "history": [],
+  "workspace": {
+    "palette": {"colors": [{"hex": "#ECE1D8", "share": 60}, {"hex": "#EE4C3A", "share": 25}]},
+    "inventory": [
+      {"name": "Resin", "color": "#EFE9DB", "available_kg": 230},
+      {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10}
+    ],
+    "batch_kg": 5
+  }
+}
+```
+
+The response is a stream with one JSON event per line. Closing the connection stops the run.
+
+| Event | Meaning |
+|---|---|
+| `start` | The run accepts further messages |
+| `text` | The next piece of the answer |
+| `tool_start`, `tool_done` | A tool with its `arguments`, then its result in `data` |
+| `tool_error` | A refused or failed call. `invalid_call` means the model can correct it. |
+| `received` | A message sent during the run was read |
+| `retry` | A brief model failure. The run tries again after `seconds`. |
+| `done` | The full `answer`. `waiting_for` names a missing input. `withheld` counts sentences left out. |
+| `error` | The run failed. `code` is a `model_…` code. |
+
+Send another message to a running answer with
+`POST /api/agent/runs/{run_id}/messages` and `{"text": "Use 3 kg instead"}`.
+It returns `202`, or `409` if the run has ended. Runs are kept in memory by one
+server process, so do not start several workers.
+
+For a follow-up, send earlier turns in `history` with their `question`, `answer` and
+the `facts` returned by `done`.
+
+## Lab chat
 
 `POST /api/lab/chat` answers a question about one target and measured reading:
 

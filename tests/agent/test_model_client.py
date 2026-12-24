@@ -6,7 +6,10 @@ from app.agent.model_client import ENDPOINTS, LOCAL, ModelClient
 from app.main import app
 
 client = TestClient(app)
-question = {"locale": "en", "question": "Extract colors and estimate a mix."}
+question = {
+    "locale": "en", "question": "Did it improve? Plan the next trial.",
+    "target": [70, 0, 0], "measured": [69, 1, 2], "previous": [60, 1, 2],
+}
 
 
 def headers(provider: str) -> dict:
@@ -35,7 +38,7 @@ def test_model_routing_and_ordered_calls(monkeypatch, provider):
             assert headers == {"Authorization": "Bearer test-token"}
         message = {"tool_calls": [
             {"function": {"name": name, "arguments": '{"batch_kg":999}'}}
-            for name in ["viewer", "formula", "compare"]
+            for name in ["compare_previous", "plan_trial"]
         ]}
         if provider == "ollama":
             return httpx.Response(200, request=httpx.Request("POST", url), json={"message": message})
@@ -43,17 +46,17 @@ def test_model_routing_and_ordered_calls(monkeypatch, provider):
         return reply(url, message)
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/agent/chat", json=question, headers=headers(provider))
-    assert response.json() == {"steps": ["viewer", "formula", "compare"]}
+    response = client.post("/api/lab/chat", json=question, headers=headers(provider))
+    assert list(response.json()["tools"]) == ["compare_previous", "plan_trial"]
 
 
-@pytest.mark.parametrize("calls", [["viewer", "viewer"], ["viewer", "unknown"]])
+@pytest.mark.parametrize("calls", [["plan_trial", "plan_trial"], ["plan_trial", "unknown"]])
 def test_reject_entire_invalid_sequence(monkeypatch, calls):
     async def post(self, url, **kwargs):
         return reply(url, {"tool_calls": [{"function": {"name": name}} for name in calls]})
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/agent/chat", json=question, headers=headers("openai"))
+    response = client.post("/api/lab/chat", json=question, headers=headers("openai"))
     assert response.status_code == 503
 
 
@@ -66,9 +69,8 @@ def test_shared_model_for_lab_and_trial_summaries(monkeypatch):
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
     config = {**headers("openrouter"), "X-Chromix-Tools": "off"}
-    sample = {**question, "target": [70, 0, 0], "measured": [69, 1, 2]}
     notes = {"locale": "en", "notes": ["Changed the resin"]}
-    assert client.post("/api/lab/chat", json=sample, headers=config).json()["answer"] == "Test result"
+    assert client.post("/api/lab/chat", json=question, headers=config).json()["answer"] == "Test result"
     assert client.post("/api/lab/summary", json=notes, headers=config).json()["draft"] == "Test result"
 
 
@@ -77,7 +79,7 @@ def test_provider_errors_do_not_disclose_credentials(monkeypatch):
         return httpx.Response(401, text="invalid test-token", request=httpx.Request("POST", url))
 
     monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/agent/chat", json=question, headers=headers("deepseek"))
+    response = client.post("/api/lab/chat", json=question, headers=headers("deepseek"))
     assert response.json() == {"detail": {"code": "model_key"}}
 
 
@@ -87,15 +89,6 @@ def test_provider_errors_do_not_disclose_credentials(monkeypatch):
     {**headers("qwen"), "X-Chromix-Model": ""},
 ])
 def test_invalid_provider_configuration_is_rejected(config):
-    response = client.post("/api/agent/chat", json=question, headers=config)
+    response = client.post("/api/lab/chat", json=question, headers=config)
     assert response.status_code == 400
     assert "test-token" not in response.text
-
-
-def test_single_call_model_can_request_chain(monkeypatch):
-    async def post(self, url, **kwargs):
-        return reply(url, {"tool_calls": [{"function": {"name": "image_recipe", "arguments": "{}"}}]})
-
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/agent/chat", json=question, headers=headers("openai"))
-    assert response.json() == {"steps": ["viewer", "formula"]}

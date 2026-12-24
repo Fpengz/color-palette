@@ -164,19 +164,16 @@ export function mayShare(provider, share) {
   return share === true || ["ollama", "lmstudio"].includes(provider);
 }
 
-// Keep current inputs intact and drop whole citations if the request budget is full.
-export function modelWorkspace(attached, matches, provider, share) {
-  if (mayShare(provider, share)) {
-    const previousChats = recallForModel(matches);
-    while (previousChats.length) {
-      const payload = JSON.stringify({ ...attached, previousChats });
-      if (payload.length <= 3000) return payload;
-      if (previousChats.length === 1 && previousChats[0].evidence.length > 1) {
-        previousChats[0].evidence.pop();
-      } else previousChats.pop();
-    }
+// Drop whole citations, never part of one, to fit the request budget.
+export function pastChats(matches) {
+  const chats = recallForModel(matches);
+  while (chats.length) {
+    const text = JSON.stringify(chats);
+    if (text.length <= 3000) return text;
+    if (chats.length === 1 && chats[0].evidence.length > 1) chats[0].evidence.pop();
+    else chats.pop();
   }
-  return JSON.stringify(attached).slice(0, 3000);
+  return "";
 }
 
 export function references(matches) {

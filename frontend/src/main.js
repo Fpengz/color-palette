@@ -4,6 +4,7 @@ import { preferences, settingsStatus, initializeSettings, displaySettings } from
 import { $ } from "./components/dom.js";
 import { t, currentLocale, translations, setLocale, fillTemplate } from "./i18n/index.js";
 import { toolPost, responseError } from "./api/client.js";
+import { runWorkspace, sendToRun, stepFor, streamRun } from "./features/assistant/agent-run.mjs";
 import { targetWorkflow, updateCalculateState, setTarget } from "./features/extraction/target.js";
 import { initializeViewer, currentFile, currentExtraction, showPalette, loadViewer } from "./features/extraction/viewer.js";
 import { materials, addMaterial, defaults, mixPayload } from "./features/formulation/materials.js";
@@ -11,12 +12,12 @@ import { lastResult, clearResult, renderResult } from "./features/formulation/re
 import { renderLabReport } from "./features/comparison/report.js";
 import { drawSpectrum, spectrumContext } from "./features/spectrum/plot.js";
 import { encode, product, productEvidence, productRequest, renderProducts, version } from "./features/workspace/products.mjs";
-import { mayShare, modelWorkspace, recallIntent, references } from "./features/workspace/recall.mjs";
+import { mayShare, pastChats, recallIntent, references } from "./features/workspace/recall.mjs";
 import { renderSources } from "./features/workspace/sources.mjs";
 import { historyController } from "./storage/conversations.mjs";
 import { renderHistory, mountIcons, renderRecipe, renderContext, setupSearch, updateStep } from "./components/components.mjs";
 import { modelSettings } from "./features/assistant/models.mjs";
-import { parseRequest, planSteps, swatchIndex } from "./features/assistant/intent.mjs";
+import { isExplicit, parseRequest, planSteps, swatchIndex } from "./features/assistant/intent.mjs";
 import { spectrum } from "./features/spectrum/spectrum.mjs";
 import { trialMemory } from "./features/trials/trial-memory.mjs";
 
@@ -76,6 +77,10 @@ let labRequest;
 
 let pausedRun = null;
 let awaitingInput = null;
+// The turn in which the assistant asked for something, until the operator answers.
+let askedTurn = null;
+// Messages typed while a run could not take them.
+let queue = [];
 let chatSpectrum = null;
 let attached = {};
 let chatReadings = null;
@@ -152,6 +157,8 @@ function resetContext() {
 function resetChat() {
   pausedRun = null;
   awaitingInput = null;
+  askedTurn = null;
+  queue = [];
   chatRequest?.abort();
   chatRequest = null;
   renderBaseline();
@@ -242,182 +249,332 @@ async function recall(text, context, signal) {
   return matches;
 }
 
+// Keep whatever the operator typed when a run stops or fails.
+function returnDraft(texts) {
+  question.value = [...texts, question.value].filter(text => text.trim()).join("\n").slice(0, question.maxLength);
+}
+
+function takeUnsent(controller) {
+  const unsent = controller.agent?.sent.splice(0) || [];
+  for (const { entry } of unsent) entry.remove();
+  return unsent.map(({ text }) => text);
+}
+
+function showStatus(controller, text) {
+  if (chatRequest !== controller) return;
+  const waiting = queue.length ? " · " + fillTemplate(t("queuedMessages"), { count: queue.length }) : "";
+  $("#chatStatus").replaceChildren(text + waiting, " ", controller.stopButton);
+}
+
+async function sendDuringRun(text, file) {
+  const controller = chatRequest;
+  const run = controller.agent;
+  question.value = "";
+  if (run && !file) {
+    const message = { text, entry: appendChat(t("chatUser"), text) };
+    run.sent.push(message);
+    if (await sendToRun(run.id, text) || !run.sent.includes(message)) return;
+    run.sent.splice(run.sent.indexOf(message), 1);
+    message.entry.remove();
+  }
+  queue.push({ text, file });
+  if (chatRequest) showStatus(chatRequest, t("chatWait"));
+  else sendQueued();
+}
+
+function sendQueued() {
+  const next = queue.shift();
+  if (!next) return;
+  const draft = question.value;
+  question.value = next.text;
+  // Reads the message before its first await, so the draft can go straight back.
+  submitQuestion(null, next.file);
+  question.value = draft;
+}
+
+function errorText({ code }) {
+  return translations[currentLocale]["error_" + code] || t("chatFail");
+}
+
 async function submitQuestion(action, file) {
   const text = question.value.trim();
-  if ((!text && !file) || chatRequest) return;
+  if (!text && !file) return;
+  if (chatRequest) return sendDuringRun(text, file);
   if (text && !file) conversations.changed(true);
   const pending = appendChat(t("chatUser"), [text, file?.name].filter(Boolean).join("\n"));
   question.value = "";
   const controller = new AbortController();
   chatRequest = controller;
   renderBaseline();
-  $("#chatControls").disabled = true;
   const stop = document.createElement("button");
   stop.type = "button";
   stop.textContent = t("agentStop");
+  controller.stopButton = stop;
   stop.onclick = () => {
     controller.abort();
-    if (!controller.runningSteps && !controller.hasSources) pending.remove();
-    question.value = text;
+    if (!controller.keep) pending.remove();
+    returnDraft([text, ...takeUnsent(controller), ...queue.map(item => item.text)]);
+    queue = [];
     chatRequest = null;
-    $("#chatControls").disabled = false;
     $("#chatStatus").textContent = "";
     renderBaseline();
     conversations.changed(true);
   };
-  $("#chatStatus").replaceChildren(t("chatWait"), " ", stop);
+  showStatus(controller, t("chatWait"));
   try {
-    const request = parseRequest(text);
-    if (chatReadings && !productRequest(text) && /compare.*(?:previous|baseline|pinned)|improv|对比.*(?:上次|对照)|改善/i.test(text)) {
-      if (request.plan) request.previous = true;
-      else action = "compare_previous";
-    }
-    request.index = swatchIndex(text);
-    const resume = pausedRun && !action && (file || request.hex.length || request.numbers.length);
-    if (resume) pausedRun.status("stepResumed");
-    let tasks = planSteps(text, request, file?.name);
-    const visual = !action && !resume && productRequest(text) && !request.csv;
-    if (visual && !file && preferences.recall === false) {
-      appendChat("Chromix", t("visionDisabled"));
-      $("#chatStatus").textContent = "";
-      return;
-    }
-    if (visual) {
-      if (preferences.recall === false) appendChat("Chromix", t("visionDisabled"));
-      request.visual = true;
-      const needImage = file || !snapshotLog().some(row => row.file);
-      tasks = needImage ? ["viewer"] : [];
-      if (request.kg !== undefined && tasks.length) tasks.push("formula");
-      if (!needImage) {
-        await searchProducts(controller.signal, true);
-        $("#chatStatus").textContent = "";
-        return;
-      }
-    }
-    let matches = [];
-    if (!visual && !action && !resume && !file && !request.csv && preferences.recall !== false &&
-        request.skill !== "memory") {
-      const intent = recallIntent(text);
-      const current = (attached.viewer && request.skill === "viewer") ||
-        (attached.formula && request.skill === "formula") || (chatSpectrum && request.skill === "emission");
-      const direct = !request.plan && (intent.historical ||
-        (intent.lookup && !current && (!request.hex.length || !intent.reuse)));
-      const followUp = !direct && !request.hex.length && (request.index >= 0 ||
-        /\b(?:it|that|those|these|this|them|its|their|which one|both|difference|differ)\b|这个|那个|其中|它|哪个|区别|差异/i.test(text));
-      const lab = !request.hex.length && request.numbers.length === 6
-        ? request.numbers.slice(0, 3) : !direct && !request.hex.length && !tasks.length
-          ? chatReadings?.target : undefined;
-      matches = await recall(text, { lab, direct, followUp }, controller.signal);
-      controller.hasSources = !!matches.length;
-      const reuse = tasks.includes("formula") && (direct && intent.reuse ||
-        followUp && matches.length && !attached.viewer);
-      if (direct && intent.analyze && matches.length && !reuse && !lab) {
-        tasks = [];
-      } else if ((direct || reuse) && !lab && !(request.hex.length && intent.reuse)) {
-        const palette = matches[0]?.items.find(row => row.type === "viewer");
-        const formula = matches[0]?.items.find(row => row.type === "formula");
-        const source = request.index >= 0 || intent.wants.includes("viewer") ? palette : formula || palette;
-        if (reuse && source && !request.hex.length) {
-          const chosen = source.colors[Math.max(0, request.index)];
-          if (!chosen) {
-            $("#chatStatus").textContent = "";
-            return requestData("formula", "chooseIndex");
-          }
-          request.hex = [chosen];
-          tasks = tasks.filter(step => step !== "viewer");
-        } else {
-          if (!matches.length) {
-            const entry = appendChat("Chromix", t("noSource"));
-            records.get(entry).skipRecall = true;
-          }
-          $("#chatStatus").textContent = "";
-          return;
-        }
-      }
-    }
-    let offset = 0;
-    if (resume) {
-      const saved = pausedRun.request;
-      request.visual = saved.visual;
-      request.kg ??= saved.kg;
-      if (request.index < 0) request.index = saved.index;
-      if (!request.hex.length && !request.invalidHex) request.hex = saved.hex;
-      tasks = [...pausedRun.remaining];
-      offset = pausedRun.offset;
-      if (file && tasks[0] === "formula" && !/\.(csv|txt)$/i.test(file.name)) tasks.unshift("viewer");
-    }
-    pausedRun = null;
-    awaitingInput = null;
-    const run = sequence => {
-      controller.runningSteps = true;
-      return runInline(sequence, request, file, controller.signal, offset);
-    };
-    if (!action && tasks.length) {
-      await run(tasks);
-      return;
-    }
-    const headers = models.headers();
-    const provider = headers["X-Chromix-Provider"];
-    const share = preferences.cloudRecall === true;
-    const allowed = mayShare(provider, share);
-    const caption = allowed && attached.viewer && snapshotLog().findLast(row => row.file)?.vision?.caption;
-    const context = caption ? { ...attached, imageDescription: caption } : attached;
-    const workspace = modelWorkspace(context, matches, provider, share);
-    const history = chatHistory.filter(turn => !turn.recalled || allowed)
-      .map(({ question, answer }) => ({ question, answer }));
-    const response = await fetch(chatReadings ? "/api/lab/chat" : "/api/agent/chat", {
-      method: "POST",
-      headers,
-      signal: controller.signal,
-      body: JSON.stringify({
-        action, previous: baseline, workspace,
-        ...chatReadings, question: text, locale: currentLocale, history,
-        system_prompt: preferences.system_prompt || (chatReadings ? t("promptDefault") : ""),
-        memory: preferences.memory, experience: allowed ? trials.context() : "",
-      }),
-    });
-    const data = await response.json();
+    await answerQuestion(text, action, file, controller);
+    if (chatRequest === controller) $("#chatStatus").textContent = "";
+  } catch (error) {
     if (controller.signal.aborted) return;
-    if (!response.ok) {
-      const errorKey = "error_" + data.detail?.code;
-      if (!controller.hasSources) pending.remove();
-      question.value = text;
-      $("#chatStatus").textContent = translations[currentLocale][errorKey] || t("chatFail");
-      return;
-    }
-    const { answer, tools, skill, steps } = data;
-    if (!action) trials.observe(text);
-    if (skill || steps) {
-      await run(planSteps(text, request, null, steps || [skill]));
-      return;
-    }
-    const reply = appendChat("Chromix", answer);
-    if (matches.length) records.get(reply).skipRecall = true;
-    showTools(tools);
-    $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
-    const recalled = allowed && (!!caption || !!matches.length || !!trials.context() || chatHistory.some(turn => turn.recalled));
-    chatHistory = preferences.depth
-      ? [...chatHistory, { question: text, answer, recalled }].slice(-preferences.depth) : [];
-    question.value = "";
-    $("#chatStatus").textContent = "";
-  } catch {
-    if (controller.signal.aborted) return;
-    if (!controller.hasSources) pending.remove();
-    question.value = text;
-    $("#chatStatus").textContent = t("chatFail");
+    if (!controller.keep) pending.remove();
+    returnDraft([text, ...takeUnsent(controller)]);
+    $("#chatStatus").textContent = errorText(error);
   } finally {
     if (chatRequest === controller) {
       await conversations.changed(true);
       if (chatRequest !== controller) return;
       chatRequest = null;
       renderBaseline();
-      $("#chatControls").disabled = false;
       if (!$("dialog[open]") && !narrow.matches) question.focus({ preventScroll: true });
       const log = $("#chatLog");
       if (log.lastElementChild?.classList.contains("products")) {
         log.lastElementChild.scrollIntoView({ block: "start" });
       } else log.scrollTop = log.scrollHeight;
+      sendQueued();
     }
+  }
+}
+
+async function answerQuestion(text, action, file, controller) {
+  const { signal } = controller;
+  const request = parseRequest(text);
+  request.index = swatchIndex(text);
+  request.text = text;
+  let offset = 0;
+  const run = sequence => {
+    controller.keep = true;
+    return runInline(sequence, request, file, signal, offset);
+  };
+  if (action) return run([action === "compare_previous" ? "progressStep" : "trialStep"]);
+  // An answer to the assistant's question only makes sense to the assistant.
+  if (askedTurn && !file) return askAgent(text, [], controller);
+
+  const resume = pausedRun && (file || request.hex.length || request.numbers.length);
+  if (resume) pausedRun.status("stepResumed");
+  const visual = !resume && productRequest(text) && !request.csv;
+  if (visual) {
+    if (preferences.recall === false) {
+      appendChat("Chromix", t("visionDisabled"));
+      if (!file) return;
+    }
+    request.visual = true;
+    if (!file && snapshotLog().some(row => row.file)) return searchProducts(signal, true);
+  }
+  let explicit = resume || visual || isExplicit(text, request);
+  let tasks = visual ? ["viewer", ...request.kg !== undefined ? ["formula"] : []]
+    : planSteps(text, request, file?.name);
+  let matches = [];
+  if (!visual && !resume && !file && !request.csv && preferences.recall !== false && request.skill !== "memory") {
+    const intent = recallIntent(text);
+    const current = (attached.viewer && request.skill === "viewer") ||
+      (attached.formula && request.skill === "formula") || (chatSpectrum && request.skill === "emission");
+    const direct = !request.plan && (intent.historical ||
+      (intent.lookup && !current && (!request.hex.length || !intent.reuse)));
+    const followUp = !direct && !request.hex.length && (request.index >= 0 ||
+      /\b(?:it|that|those|these|this|them|its|their|which one|both|difference|differ)\b|这个|那个|其中|它|哪个|区别|差异/i.test(text));
+    const lab = !request.hex.length && request.numbers.length === 6
+      ? request.numbers.slice(0, 3) : !direct && !request.hex.length && !tasks.length
+        ? chatReadings?.target : undefined;
+    matches = await recall(text, { lab, direct, followUp }, signal);
+    controller.keep ||= !!matches.length;
+    const reuse = tasks.includes("formula") && (direct && intent.reuse ||
+      followUp && matches.length && !attached.viewer);
+    if (direct && intent.analyze && matches.length && !reuse && !lab) {
+      tasks = [];
+    } else if ((direct || reuse) && !lab && !(request.hex.length && intent.reuse)) {
+      const palette = matches[0]?.items.find(row => row.type === "viewer");
+      const formula = matches[0]?.items.find(row => row.type === "formula");
+      const source = request.index >= 0 || intent.wants.includes("viewer") ? palette : formula || palette;
+      if (reuse && source && !request.hex.length) {
+        const chosen = source.colors[Math.max(0, request.index)];
+        if (!chosen) return requestData("formula", "chooseIndex");
+        request.hex = [chosen];
+        tasks = tasks.filter(step => step !== "viewer");
+        explicit = true;
+      } else {
+        if (!matches.length) {
+          const entry = appendChat("Chromix", t("noSource"));
+          records.get(entry).skipRecall = true;
+        }
+        return;
+      }
+    }
+  }
+  if (resume) {
+    const saved = pausedRun.request;
+    request.visual = saved.visual;
+    request.kg ??= saved.kg;
+    if (request.index < 0) request.index = saved.index;
+    if (!request.hex.length && !request.invalidHex) request.hex = saved.hex;
+    tasks = [...pausedRun.remaining];
+    offset = pausedRun.offset;
+    if (file && tasks[0] === "formula" && !/\.(csv|txt)$/i.test(file.name)) tasks.unshift("viewer");
+  }
+  // Without a value to resume with, let the assistant see what was being asked for.
+  if (pausedRun?.request.text && !resume) askedTurn = { question: pausedRun.request.text, answer: "", facts: "" };
+  pausedRun = null;
+  awaitingInput = null;
+  // Clear requests run at once and offline. The assistant handles the rest.
+  const answering = askedTurn && file;
+  if (tasks.length && explicit && !answering) {
+    askedTurn = null;
+    return run(tasks);
+  }
+  if (file) {
+    const read = await run([/\.(csv|txt)$/i.test(file.name) ? "emission" : "viewer"]);
+    if (!read) return;
+  }
+  await askAgent(text || t("fileAdded"), matches, controller);
+}
+
+function openWorkspace(matches, allowed, caption) {
+  // A recipe from part of the inventory would be wrong, so send all of it or none.
+  const { ingredients } = mixPayload();
+  const valid = ingredients.every(item =>
+    item.name.trim() && item.available_kg >= 0 && item.strength > 0 && item.cost_per_kg >= 0);
+  const inventory = valid ? ingredients : [];
+  const file = snapshotLog().findLast(row => row.file)?.file;
+  return runWorkspace({
+    viewer: attached.viewer, fileName: file?.name, caption,
+    readings: chatReadings, digital: trials.snapshot().current?.digital, baseline,
+    emission: attached.emission, formula: attached.formula,
+    inventory, batch: Number($("#batchMass").value), notes: preferences.memory,
+    trials: allowed ? trials.context() : "", pastChats: allowed ? pastChats(matches) : "",
+  });
+}
+
+async function askAgent(text, matches, controller) {
+  const { signal } = controller;
+  const log = $("#chatLog");
+  const headers = models.headers();
+  const allowed = mayShare(headers["X-Chromix-Provider"], preferences.cloudRecall === true);
+  const caption = allowed && attached.viewer && snapshotLog().findLast(row => row.file)?.vision?.caption;
+  let turns = chatHistory.filter(turn => !turn.recalled || allowed);
+  if (askedTurn && turns.at(-1) !== askedTurn && (!askedTurn.recalled || allowed)) turns = [...turns, askedTurn];
+  const run = { id: crypto.randomUUID(), sent: [] };
+  let asked = text;
+  let reply = null;
+  let row = null;
+  let steps = 0;
+
+  async function onEvent(event) {
+    const atEnd = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    switch (event.type) {
+      case "start":
+        controller.agent = run;
+        break;
+      case "received":
+        run.sent.shift();
+        asked += "\n" + event.text;
+        reply = null;
+        break;
+      case "retry":
+        showStatus(controller, t("agentRetry"));
+        return;
+      case "text": {
+        const piece = reply ? event.text : event.text.trimStart();
+        if (!piece) return;
+        reply ??= appendChat("Chromix", "");
+        controller.keep = true;
+        reply.lastChild.data += piece;
+        records.get(reply).text = reply.lastChild.data;
+        if (matches.length) records.get(reply).skipRecall = true;
+        break;
+      }
+      case "tool_start": {
+        const step = stepFor(event);
+        if (!step) return;
+        reply = null;
+        controller.keep = true;
+        const status = stepHeading(step, ++steps);
+        row = { node: log.lastElementChild, status };
+        status("stepRunning");
+        signal.onabort = () => status("stepStopped");
+        break;
+      }
+      case "tool_error":
+        if (!row) return;
+        signal.onabort = null;
+        // The model corrects its own mistakes. Show only what really failed.
+        if (event.code === "invalid_call") {
+          row.node.remove();
+          steps--;
+        } else row.status("stepFailed");
+        row = null;
+        break;
+      case "tool_done":
+        if (!row) return;
+        await showResult(event, signal);
+        signal.onabort = null;
+        row.status("stepDone");
+        row = null;
+        renderAttachments();
+        refreshProducts();
+        conversations.changed(true);
+        break;
+      case "done":
+        finishAgent(event);
+        break;
+    }
+    showStatus(controller, t("chatWait"));
+    if (atEnd) log.scrollTop = log.scrollHeight;
+  }
+
+  function finishAgent({ answer, facts, withheld, truncated, complete, waiting_for: need }) {
+    controller.agent = null;
+    if (need) {
+      const entry = appendChat("Chromix", answer);
+      if (need === "photo" || need === "spectrum") addUpload(entry);
+    }
+    if (withheld) appendChat("Chromix", t("doseWithheld"));
+    if (truncated || !complete) appendChat("Chromix", t("agentPartial"));
+    const recalled = allowed && (!!caption || !!matches.length || !!trials.context() || turns.some(turn => turn.recalled));
+    const turn = { question: asked.slice(0, 4000), answer, facts, recalled };
+    chatHistory = preferences.depth ? [...chatHistory, turn].slice(-preferences.depth) : [];
+    askedTurn = need ? turn : null;
+    trials.observe(asked.slice(0, 500));
+  }
+
+  try {
+    await streamRun({
+      run_id: run.id, locale: currentLocale, question: text, style: preferences.system_prompt,
+      history: turns.map(({ question, answer, facts = "" }) => ({ question, answer, facts })),
+      workspace: openWorkspace(matches, allowed, caption),
+    }, { headers, signal, onEvent });
+  } catch (error) {
+    if (!signal.aborted) row?.status("stepFailed");
+    throw error;
+  }
+}
+
+async function showResult({ name, data }, signal) {
+  switch (name) {
+    case "mix_recipe":
+      showRecipe(data);
+      break;
+    case "compare_colors":
+      showReadings(data, data.digital, data.colors);
+      break;
+    case "check_recipe":
+      showPrediction(data, data);
+      break;
+    case "show":
+      if (data.item === "palette") await inlineViewer(null, signal);
+      else if (data.item === "spectrum") await inlineSpectrum(null, {}, signal);
+      else showNotes();
+      break;
+    default:
+      showTools({ [name]: data });
   }
 }
 
@@ -694,6 +851,7 @@ $("#useImage").onclick = () => {
 $("#formula").oninput = () => { $("#useMix").disabled = true; };
 $("#useMix").onclick = () => attach("formula", {
   target: lastResult.target.hex, predicted: lastResult.predicted.hex,
+  comparison_lab: lastResult.comparison_lab, batch_kg: lastResult.batch_kg,
   delta: lastResult.delta_e, metric: lastResult.delta_e_metric,
   estimate_kg: lastResult.recipe.filter(row => row.mass_kg).map(row => [row.name, row.mass_kg]),
 });
@@ -756,7 +914,10 @@ async function inlineCompare({ hex, numbers }, signal) {
   const result = digital
     ? await toolPost("/api/lab/from-hex", hex, signal, "labInvalid")
     : await toolPost("/api/lab/compare", readings, signal, "labInvalid");
-  const { target, measured } = digital ? result : readings;
+  showReadings({ ...readings, ...result }, digital, digital ? hex : null, !digital && !numbers.length);
+}
+
+function showReadings({ target, measured, ...result }, digital, hex, unchanged = false) {
   if (target.some((value, i) => value !== chatReadings?.target[i])) {
     baseline = null;
     trials.resetTarget();
@@ -768,13 +929,13 @@ async function inlineCompare({ hex, numbers }, signal) {
   labInputs.forEach((input, i) => { input.value = values[i]; });
   $("#labAdvice").replaceChildren();
   showLabReport(result);
-  if (digital || numbers.length) {
+  if (!unchanged) {
     trials.setSample({
       target, measured, score: result.delta_e_00, digital,
       imagePosition: snapshotLog().findLastIndex(row => row.file),
     });
     trials.reset();
-    chatHistory = [];
+    if (!chatRequest?.agent) chatHistory = [];
   }
   const format = values => values.map(n => +n.toFixed(3)).join(", ");
   const card = resultCard("compare", "ΔE00 " + $("#labScore").textContent + "\n" +
@@ -782,7 +943,7 @@ async function inlineCompare({ hex, numbers }, signal) {
   records.get(card).readings = chatReadings;
   if (digital) {
     card.append("\n", t("digitalLab"));
-    renderColors(card, [[hex[0], t("target")], [hex[1], t("labMeasured")]]);
+    if (hex) renderColors(card, [[hex[0], t("target")], [hex[1], t("labMeasured")]]);
   }
   for (const row of $("#labAdvice").children) card.append("\n", row.firstChild.textContent, " · ", row.lastChild.textContent);
 }
@@ -794,8 +955,8 @@ async function inlineMix({ hex, kg, invalidMass, invalidHex, index }, signal, fr
   const picked = viewer?.palette[index]?.[0];
   if (!hex.length && index >= 0 && !picked) return requestData("formula", "chooseIndex");
   const first = viewer?.palette[0]?.[0];
-  const target = hex[0] || picked || viewer?.target || (fromPalette ? first : attached.formula?.target || first);
-  if (!target) return requestData("formula", "askMix", true);
+  const target = hex[0] || picked || viewer?.target || (fromPalette ? first : attached.formula?.target);
+  if (!target) return viewer ? requestData("formula", "chooseIndex") : requestData("formula", "askMix", true);
   const payload = mixPayload();
   payload.target = target;
   payload.target_source = !hex.length && attached.viewer?.palette.some(([color]) => color === target)
@@ -803,16 +964,27 @@ async function inlineMix({ hex, kg, invalidMass, invalidHex, index }, signal, fr
   payload.batch_kg = kg ?? payload.batch_kg;
   if (!(payload.batch_kg > 0)) return requestData("formula", "invalidMass");
   const result = await toolPost("/api/mix", payload, signal, "unableCalculate");
-  $("#batchMass").value = payload.batch_kg;
-  setTarget(target, null, payload.target_source);
-  if (viewer && picked && !hex.length) viewer.target = picked;
-  else if (hex.length && viewer) delete viewer.target;
+  showRecipe(result, fromPalette && !hex.length && !viewer.target && !picked);
+}
+
+function showRecipe(result, dominant = false) {
+  const target = result.target.hex;
+  const viewer = attached.viewer;
+  const swatch = viewer?.palette.find(([color]) => color.toUpperCase() === target);
+  $("#batchMass").value = result.batch_kg;
+  setTarget(target, null, swatch ? viewer.source || "full_frame" : "manual");
+  // The most common color stands in for a choice, so do not record it as one.
+  if (viewer && !dominant) {
+    if (swatch) viewer.target = swatch[0];
+    else delete viewer.target;
+  }
   const rows = result.recipe.filter(row => row.mass_kg > 0);
   attached.formula = {
-    target, predicted: result.predicted.hex, comparison_lab: result.comparison_lab, delta: result.delta_e, metric: result.delta_e_metric,
+    target, predicted: result.predicted.hex, comparison_lab: result.comparison_lab,
+    delta: result.delta_e, metric: result.delta_e_metric, batch_kg: result.batch_kg,
     estimate_kg: rows.map(row => [row.name, row.mass_kg]),
   };
-  recipeCard(result, fromPalette && !hex.length && !viewer.target && !picked);
+  recipeCard(result, dominant);
 }
 
 function productCard(record, log) {
@@ -890,16 +1062,21 @@ async function inlineSpectrum(file, request, signal) {
 }
 
 async function comparePrediction(request, signal) {
-  const { target, predicted, comparison_lab: lab } = attached.formula;
+  const { comparison_lab: lab } = attached.formula;
   // Never replace measured samples, trial history or a pinned baseline with a simulation.
   const bound = values => [Math.min(100, Math.max(0, values[0])), ...values.slice(1)];
   const readings = { target: bound(lab.target), measured: bound(lab.predicted) };
   const result = await toolPost("/api/lab/compare", readings, signal, "labInvalid");
   request.simulation = readings;
+  showPrediction(result, { target: lab.target, measured: lab.predicted });
+}
+
+function showPrediction(result, lab) {
+  const { target, predicted } = attached.formula;
   const format = values => values.map(n => +n.toFixed(3)).join(", ");
   const card = resultCard("compare", "ΔE00 " + result.delta_e_00.toFixed(2) + " · " + t("digitalLab") +
     "\n" + t("target") + " · " + format(lab.target) +
-    "\n" + t("predicted") + " · " + format(lab.predicted));
+    "\n" + t("predicted") + " · " + format(lab.measured));
   renderColors(card, [[target, t("target")], [predicted, t("predicted")]]);
   card.append("ΔL*, Δa*, Δb* · ", format(result.delta_lab));
 }
@@ -936,20 +1113,23 @@ async function performStep(step, request, file, signal, completed) {
       showTools(reply.tools);
       return;
     }
-    case "memory": {
-      const notes = [...$("#trialLibrary article")].map(row => row.firstChild.textContent);
-      resultCard("memory", [preferences.memory, ...notes].filter(Boolean).join("\n") || t("noNotes"));
-      return;
-    }
+    case "memory":
+      return showNotes();
     default:
       throw new Error(t("runFailed"));
   }
 }
 
+function showNotes() {
+  const notes = [...document.querySelectorAll("#trialLibrary article")].map(row => row.firstChild.textContent);
+  resultCard("memory", [preferences.memory, ...notes].filter(Boolean).join("\n") || t("noNotes"));
+}
+
+// An assistant run has no total, because the model decides each step from the last result.
 function stepHeading(step, number, total) {
   const row = document.createElement("div");
   row.className = "run-step";
-  const title = t("stepLabel") + " " + number + " / " + total + " · " + t(step);
+  const title = t("stepLabel") + " " + number + (total ? " / " + total : "") + " · " + t(step);
   $("#chatLog").append(row);
   return key => {
     records.set(row, { kind: "step", step, number, total, state: key });
@@ -958,6 +1138,7 @@ function stepHeading(step, number, total) {
   };
 }
 
+// Returns true when every step finished.
 async function runInline(steps, request, file, signal, offset) {
   let status;
   try {
@@ -983,15 +1164,12 @@ async function runInline(steps, request, file, signal, offset) {
     } else if (steps.includes("formula") || steps.includes("compare")) {
       refreshProducts();
     }
+    return !awaitingInput;
   } catch (error) {
     if (!signal.aborted) status?.("stepFailed");
     if (!signal.aborted) appendChat("Chromix", error instanceof TypeError ? t("runFailed") : error.message);
   } finally {
-    if (!signal.aborted) {
-      question.value = "";
-      $("#chatStatus").textContent = "";
-      $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
-    }
+    if (!signal.aborted) $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
   }
 }
 
@@ -1014,7 +1192,7 @@ function snapshotConversation() {
   const state = targetWorkflow.snapshot();
   return {
     log: snapshotLog(), draft: question.value, history: chatHistory,
-    attached, spectrum: chatSpectrum, readings: chatReadings, labReport, baseline,
+    asked: askedTurn, attached, spectrum: chatSpectrum, readings: chatReadings, labReport, baseline,
     lab: labInputs.map(input => input.value), trial: trials.snapshot(),
     paused: pausedRun && {
       remaining: pausedRun.remaining, request: pausedRun.request, offset: pausedRun.offset,
@@ -1131,6 +1309,7 @@ function restoreConversation(data, drafts = []) {
     pausedRun = { ...data.paused, status: waiting };
     awaitingInput = pausedRun.remaining[0];
   }
+  askedTurn = data?.asked || null;
   renderBaseline();
   $("#chatLog").scrollTop = $("#chatLog").scrollHeight;
 }
@@ -1150,7 +1329,7 @@ async function switchConversation(id) {
     await conversations.select(id);
   } finally {
     $("main").inert = false;
-    $("#chatControls").disabled = !!chatRequest;
+    $("#chatControls").disabled = false;
   }
   if (!narrow.matches) question.focus({ preventScroll: true });
 }

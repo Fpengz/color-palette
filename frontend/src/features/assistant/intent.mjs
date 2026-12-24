@@ -1,4 +1,4 @@
-// Use only operator-supplied numbers. Model tool calls select a capability, never its inputs.
+// Read a request without a model. Only operator-supplied numbers are used.
 export function parseRequest(text) {
   const hex = text.match(/#[\da-f]{6}(?![\da-f])/ig) || [];
   const masses = [...text.replace(/#[a-f0-9]+/ig, "").matchAll(/(?<![\d.,])([+-]?(?:\d*\.)?\d+)\s*(kg\b|kilograms?\b|公斤|千克|克|g\b|grams?\b)/ig)];
@@ -29,9 +29,9 @@ export function parseRequest(text) {
   return { skill, hex, kg, numbers, csv, plan, invalidMass, invalidHex };
 }
 
-// Build a bounded sequence. Measurements and batch sizes never come from a model.
-export function planSteps(text, request, fileName, suggested = []) {
-  const steps = new Set(suggested);
+// Build a bounded sequence for a request the rules understand completely.
+export function planSteps(text, request, fileName) {
+  const steps = new Set();
   const wantsMix = /\b(?:mix|formulate|recipe|formula|formulation|mixing)\b|配方|配制|调配/i.test(text)
     || request.kg !== undefined;
   const image = /photo|image|picture|palette|swatch|extract.*colou?r|图片|照片|色板|提取.*色/i.test(text);
@@ -39,7 +39,7 @@ export function planSteps(text, request, fileName, suggested = []) {
   const sample = /\.(csv|txt)$/i.test(fileName || "");
   if (fileName) steps.add(sample ? "emission" : "viewer");
   if (request.skill) steps.add(request.skill);
-  if (request.skill || fileName || suggested.length) {
+  if (request.skill || fileName) {
     if (wantsMix && !request.csv) steps.add("formula");
     if (image && (steps.has("formula") || check)) steps.add("viewer");
     if (/show (?:my )?(?:memory|notes)|查看记忆/i.test(text)) steps.add("memory");
@@ -53,6 +53,31 @@ export function planSteps(text, request, fileName, suggested = []) {
     ? ["compare", "formula"] : ["formula", "compare"];
   return ["memory", "viewer", "emission", ...order, "progressStep", "trialStep"]
     .filter(step => steps.has(step));
+}
+
+const vocabulary = new RegExp([
+  // Values already read by parseRequest and swatchIndex.
+  "#[\\da-f]{6}(?![\\da-f])", "(?:Δ|delta\\s*)E\\s*0{0,2}(?!\\w)", "[+-]?(?:\\d*\\.)?\\d+",
+  "(?:swatch|colou?r)\\s*#?\\s*[1-9]\\b", "第[1-9一二三四五](?:个|种|色)",
+  "\\b(?:first|second|third|fourth|fifth)\\b",
+  // Words that cannot change what the request means.
+  "\\b(?:kg|kilograms?|g|grams?|please|can|could|you|i|me|my|a|an|the|this|that|it|its|of|for|from|to|with|and|then|vs|versus|in|" +
+  "mix|make|create|formulate|recipe|formula|formulation|batch|compare|check|difference|between|lab|target|sample|measured|" +
+  "predicted|prediction|colou?rs?|swatch|palette|photo|image|picture|extract|show|plot|graph|spectrum|csv|notes?|memory|plan|next|trial|checklist)\\b",
+  "公斤|千克|克|请|帮我|给我|我的|我|的|和|与|跟|及|并|再|然后|把|用|从|这张|这个|生成|配制|调配|配方|配|混合|对比|比较|色差|" +
+  "目标|样品|实测|预测|颜色|色板|色块|照片|图片|提取|显示|查看|记忆|光谱|规划|试验|计划|清单|下一次|下次",
+].join("|"), "giu");
+
+// True only when every word is understood, so nothing the operator said is dropped.
+export function isExplicit(text, request) {
+  if (request.csv) return true;
+  if (request.invalidMass || request.invalidHex) return false;
+  if (/[^\s\p{P}\p{S}]/u.test(text.replace(vocabulary, " "))) return false;
+  const mixes = request.skill === "formula" || /\b(?:mix|make|formula\w*|recipe)\b|配/i.test(text);
+  if (request.hex.length > 2 || request.hex.length === 2 && mixes) return false;
+  if (![0, 6].includes(request.numbers.length) && request.skill === "compare" && !request.hex.length && !mixes) return false;
+  // "Sample … target …" gives the readings in the opposite order.
+  return !/(?:sample|measured|样品|实测).*(?:target|目标)/is.test(text);
 }
 
 export function swatchIndex(text) {

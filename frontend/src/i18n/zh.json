@@ -464,5 +464,11 @@
   "error_spectrum_interval": "数据中有 {interval_nm} nm 的间隔。间隔不能超过 10 nm，否则请直接录入仪器给出的 Lab。",
   "error_spectrum_values": "反射率须在 0 至 100% 之间，请检查所选单位。",
   "error_spectrum_too_many": "一次最多导入 {limit} 组读数。",
-  "error_spectrum_line": "第 {line} 行有缺失或无效数值。"
+  "error_spectrum_line": "第 {line} 行有缺失或无效数值。",
+  "error_model_interrupted": "与模型的连接在回答完成前中断，请重新发送。",
+  "agentRetry": "模型没有响应，正在重试…",
+  "queuedMessages": "{count} 条待发送",
+  "fileAdded": "我已添加你需要的文件。",
+  "doseWithheld": "回答中有一部分给出了未经工具计算的用量或设定值，已省略。",
+  "agentPartial": "回答不完整，可以让我继续。"
 }
