@@ -70,6 +70,7 @@ def test_model_reads_each_result_before_the_next_step():
     assert (recipe["target"]["hex"], recipe["batch_kg"]) == ("#EE4C3A", 2)
     seen = json.loads(requests[1]["messages"][-1]["content"])
     assert seen["batch_kg"] == 2 and seen["ingredients"][0]["mass_kg"] > 0
+    assert "tolerance" not in json.dumps(seen)
     assert events[-1]["answer"] == "The estimate is close. Verify it with a small trial."
     assert "mix_recipe" in events[-1]["facts"] and events[-1]["complete"]
 

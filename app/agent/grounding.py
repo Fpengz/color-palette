@@ -79,7 +79,12 @@ class Evidence:
         self.kilograms: list[float] = []
         self.percentages: list[float] = []
         self.values: list[list[float]] = []
+        self.results: list[float] = []
         self.scaling = False
+
+    def add_result(self, text: str) -> None:
+        """Remember a tool result's values, which a table may repeat without units."""
+        self.results.extend(numbers(text))
 
     def add_text(self, text: str, *, operator: bool = False) -> None:
         self.colors.update(color.upper() for color in HEX.findall(text))
@@ -114,7 +119,10 @@ class Evidence:
 
     def supports(self, sentence: str) -> bool:
         """Reject a sentence that states a dose or setpoint nobody supplied."""
-        text = HEX.sub(" ", _clean(sentence))
+        # Formatting must not separate a value from its unit, as in "**3** kg".
+        text = HEX.sub(" ", _clean(re.sub(r"[*`]+|__+", "", sentence)))
+        if text.lstrip().startswith("|"):
+            return self._supports_row(text)
         for written, unit in _MASS.findall(text):
             if not any(_rounds_to(written, known / _UNITS[unit.lower()]) for known in self.kilograms):
                 return False
@@ -124,6 +132,14 @@ class Evidence:
                     return False
         known_values = [value for row in self.values for value in row]
         return all(any(_rounds_to(written, value) for value in known_values) for written in _SETPOINT.findall(text))
+
+
+    def _supports_row(self, row: str) -> bool:
+        """Check every value in a table row, because its unit may be in the heading."""
+        known = [*self.results, *self.percentages, *(v for values in self.values for v in values)]
+        known += [mass * factor for mass in self.kilograms for factor in (1, 1000)]
+        written = re.findall(rf"(?<![\w.]){_NUMBER}", row.split("|", 2)[-1])
+        return all(any(_rounds_to(value, item) for item in known) for value in written)
 
 
 class GroundedText:

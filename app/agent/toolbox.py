@@ -184,7 +184,9 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
             "target": result["target"]["hex"], "predicted": result["predicted"]["hex"],
             "batch_kg": result["batch_kg"], "delta_e_00": result["delta_e"],
             "ingredients": [{key: row[key] for key in ("name", "mass_kg", "percentage")} for row in used],
-            "match": reach.get("summary"),
+            # The solver's "tolerance" is not the customer's, so do not pass that word on.
+            "match": "The digital model can reach this color with these materials"
+            if reach.get("status") == "reachable" else reach.get("summary"),
             "why": [reason["message"] for reason in reach.get("reasons", [])],
             "suggestions": [suggestion["message"] for suggestion in reach.get("suggestions", [])],
             "note": "Uncalibrated digital estimate, not a production recipe",

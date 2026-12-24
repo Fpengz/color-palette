@@ -1,5 +1,6 @@
 import { createCards } from "./features/workspace/cards.js";
 import { renderArtwork } from "./components/artwork.js";
+import { renderMarkdown } from "./components/markdown.mjs";
 import { preferences, settingsStatus, initializeSettings, displaySettings } from "./features/assistant/settings.js";
 import { $ } from "./components/dom.js";
 import { t, currentLocale, translations, setLocale, fillTemplate } from "./i18n/index.js";
@@ -170,17 +171,25 @@ function resetChat() {
   $("#chatStatus").textContent = "";
 }
 
+// Only replies are formatted. The operator's own text is shown exactly as typed.
 function appendChat(speaker, text) {
-  const entry = document.createElement("p");
+  const operator = speaker === t("chatUser");
+  const entry = document.createElement(operator ? "p" : "div");
   const label = document.createElement("strong");
-  entry.classList.toggle("operator", speaker === t("chatUser"));
+  entry.className = operator ? "operator" : "reply";
   label.textContent = speaker;
-  entry.append(label, text);
-  records.set(entry, { kind: "message", operator: speaker === t("chatUser"), text });
+  entry.append(label, operator ? text : document.createElement("div"));
+  records.set(entry, { kind: "message", operator, text });
+  if (!operator) updateReply(entry, text);
   const log = $("#chatLog");
   log.append(entry);
   log.scrollTop = log.scrollHeight;
   return entry;
+}
+
+function updateReply(entry, text) {
+  records.get(entry).text = text;
+  renderMarkdown(entry.children[1], text);
 }
 
 $("#chatReset").onclick = () => switchConversation(null);
@@ -486,8 +495,7 @@ async function askAgent(text, matches, controller) {
         if (!piece) return;
         reply ??= appendChat("Chromix", "");
         controller.keep = true;
-        reply.lastChild.data += piece;
-        records.get(reply).text = reply.lastChild.data;
+        updateReply(reply, records.get(reply).text + piece);
         if (matches.length) records.get(reply).skipRecall = true;
         break;
       }

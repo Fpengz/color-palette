@@ -88,6 +88,9 @@ Text and results appear as they arrive. You can keep typing while Chromix works:
 - A message sent during an instant request waits for it to finish.
 - **Stop waiting** ends the run and puts your text back in the message box.
 
+Answers can use bold text, lists, tables and code. Links appear as plain addresses and
+images are never loaded. Your own messages appear exactly as you typed them.
+
 Dropped connections, rate limits and server errors are retried twice. If the
 connection is lost halfway through an answer, the text so far stays on screen.
 

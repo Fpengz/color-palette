@@ -39,6 +39,8 @@ def test_a_batch_may_be_doubled_only_when_asked():
 @pytest.mark.parametrize("sentence,allowed", [
     ("Use 2.46 kg of red.", True), ("Use 2463 g of red.", True), ("Use 3 kg of red.", False),
     ("Red is 49.3% of the recipe.", True), ("Add 5% more carbon black.", False), ("把色粉增加 5%。", False),
+    ("Use **3** kg of red.", False), ("Use **2.46** kg of `red`.", True), ("Add **5**% white.", False),
+    ("| Red | 3 |", False), ("| Red | 2.46 | 49.3 |", True), ("| 1 | Red | 2463 |", True), ("| Material | kg |", True),
     ("Set the barrel to 210 °C.", False), ("The peak covers 50% of the plot.", True), ("Repeat it three times.", True),
 ])
 def test_unsupported_doses_are_rejected(sentence, allowed):
