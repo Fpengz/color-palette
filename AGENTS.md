@@ -4,59 +4,75 @@
 
 Chromix is a Python 3.12 FastAPI application with a browser frontend.
 
-- `app/main.py`: API routes, validation models, admission control, and static-file serving.
-- `app/errors.py`: user-facing errors carrying a stable code for localization.
-- `app/color.py`: color parsing and RGB/Lab conversions.
-- `app/extraction.py`: image validation and dominant-palette extraction.
-- `app/mixing.py`: Kubelka–Munk estimation and constrained recipe optimization.
-- `app/native/`: optional Rust accelerator for the search; never required.
-- `app/static/`: the HTML, CSS, and vanilla JavaScript pitch interface.
+### Backend
 
-Foundations for the calibrated path, not yet wired into the demo:
+- `app/main.py` assembles FastAPI, mounts static files, and serves the home and health endpoints.
+- `app/api/` contains routes, request schemas, dependencies, and HTTP error handling.
+- `app/color/` handles color conversions, color differences, image extraction, target selection, and spectral calculations.
+- `app/formulation/` exposes `formulate()`. It contains digital recipe search, physical models, optimization, recipe policy, reachability explanations, and worker management.
+- `app/calibration/` contains measurement contracts, calibration records, K/S fitting, residual corrections, evaluation, and fallback policies.
+- `app/agent/` manages assistant requests, tools, and model providers. `app/vision.py` handles local image descriptors and optional captions.
+- `app/native/` contains the optional Rust accelerator.
+- `example/` holds demo images and materials. `docs/` holds technical reviews and calibration and evaluation protocols.
 
-- `app/spectral.py`: wavelength grids, measured spectra, K/S fitting, metamerism.
-- `app/data_contract.py`: versioned record schema for measured samples.
-- `app/residual.py`: residual model, conformal intervals, active learning.
-- `app/evaluation.py`: leakage-resistant splits and held-out reporting.
-- `app/serving.py`: shadow/fallback policy for residual corrections.
+Keep color science and optimization in domain modules. Routes validate input,
+call domain functions, and translate known failures into HTTP responses.
+The demo uses digital formulation by default. The spectral path remains opt-in.
 
-- `tests/`: pytest unit and API tests, organized by the matching application module.
-- `example/`: demo product images, material data, and presentation instructions.
-- `docs/`: technical review, calibration protocol, and evaluation protocol.
+### Frontend and localization
 
-Keep color science and optimization logic out of routes. Routes should validate input, call domain functions, and translate known failures into clear HTTP responses.
+Edit `frontend/index.html` and `frontend/src/`. The entry point is
+`frontend/src/main.js`. Under `frontend/src/`, put workflow logic in `features/`,
+shared views in `components/`, HTTP helpers in `api/`, browser persistence in
+`storage/`, and CSS in `styles/`.
 
-User-facing text is bilingual (English and Chinese). Domain code must not emit
-display strings only in English: raise `CodedError` with a stable `code` and
-parameters, and add the matching `error_<code>` entry to both locales in
-`app/static/app.js`. The same applies to formulation reason and suggestion
-codes. `tests/test_localization.py` fails when a locale falls behind.
+Keep user-facing text bilingual. For domain errors, raise `CodedError` from
+`app/errors.py` with a stable code and parameters. Add matching `error_<code>`,
+`reason_<code>`, or `suggestion_<code>` entries to both
+`frontend/src/i18n/en.json` and `frontend/src/i18n/zh.json`. Keep placeholders
+consistent with the parameters the server sends.
 
 ## Build, Test, and Development Commands
 
-Use `uv` for all Python environment and dependency operations.
+Run commands from the repository root. Use `uv` for all Python environment and
+dependency operations. The prebuilt interface lets you run Chromix with Python alone.
 
 ```bash
 uv sync                              # Install locked runtime and dev dependencies
 uv run uvicorn app.main:app --reload # Start the local development server
-uv run pytest -q                     # Run the complete test suite
+uv run pytest -q                     # Run Python tests, including localization
 uv build                             # Build source and wheel distributions
-uv run python -m app.native          # Optional: build the Rust accelerator
+uv run python -m app.native          # Build the optional accelerator with Cargo
 ```
 
-Formulation is CPU-bound and GIL-bound, so `app/main.py` runs each solve in a
-worker process and bounds how many callers may queue for one. Keep solver work
-picklable and free of process-global state, and do not move it back onto the
-threadpool: threads measured slower than solving one request at a time.
+For frontend development, install dependencies on first setup and after lockfile
+changes. Rebuild after editing the frontend, before browser checks or packaging.
 
-`app/native/rust/` holds an optional Rust accelerator, built with
-`uv run python -m app.native` (needs `cargo`) and ignored by git. It is never
-required: without it the SciPy path runs unchanged. It screens candidate
-ingredient sets only -- SLSQP still refines whatever gets shipped, because the
-crate's projected-gradient method settles for a worse optimum on high-contrast
-material sets. Any change to the objective must be made in both `app/mixing.py`
-and `src/lib.rs` and kept in agreement; `tests/test_native.py` pins them
-together and the Python side stays the reference.
+```bash
+npm ci
+npm run build
+npm test
+uv run pytest -q tests/test_localization.py
+```
+
+`frontend/build.mjs` uses esbuild to bundle JavaScript and translations, copies
+HTML, CSS, and the font, and writes dependency licenses. FastAPI serves the
+generated files in `app/static/`. Include rebuilt assets with source changes.
+Do not edit generated files directly. Uvicorn reload does not run the frontend build.
+
+## Formulation Runtime and Native Acceleration
+
+`app/formulation/runtime.py` runs CPU-bound solves in worker processes and
+bounds the queue. Keep solver work picklable and free of process-global state.
+Preserve process dispatch because threads measured slower than serial execution.
+
+The optional Rust accelerator screens candidate ingredient sets. SciPy runs the
+full search when Rust is unavailable. Keep SLSQP refinement for final recipes
+because the Rust method can yield worse optima on high-contrast palettes.
+Keep the reference objective in `app/formulation/optimization/objective.py`
+and its Rust counterpart in `app/native/rust/src/lib.rs` in agreement.
+Rebuild the accelerator after Rust changes and run
+`uv run pytest -q tests/formulation/test_native.py` to check parity.
 
 ## Coding Style & Naming Conventions
 
@@ -66,7 +82,11 @@ Frontend code uses two-space indentation, `camelCase` JavaScript identifiers, se
 
 ## Testing Guidelines
 
-Tests use pytest and FastAPI's `TestClient`. Name files `test_<module>.py` and functions `test_<behavior>`. Add focused tests for color conversions, optimizer constraints, upload edge cases, and API validation. There is no fixed coverage threshold; all tests must pass.
+Group Python tests by capability under `tests/`. Use pytest and FastAPI's `TestClient`. Name files `test_<module>.py` and functions `test_<behavior>`. Add focused tests for color conversions, optimizer constraints, upload edge cases, and API validation. Keep the cross-cutting localization checks in `tests/test_localization.py`.
+
+Place Node tests in `tests/frontend/` using the `*.test.mjs` suffix. Import
+editable modules from `frontend/src/`. Run both `uv run pytest -q` and `npm test`
+for the full suite. All tests must pass.
 
 ## Commit & Pull Request Guidelines
 

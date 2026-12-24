@@ -13,3 +13,5 @@ dist/
 
 # Optional Rust accelerator, built locally via `python -m app.native`
 app/native/rust/target/
+
+node_modules/

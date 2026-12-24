@@ -1,6 +1,6 @@
 //! Inner solve loop for Chromix recipe optimization.
 //!
-//! `app/mixing.py` is the reference implementation and stays authoritative. This
+//! `app/formulation/optimization/objective.py` is the reference implementation and stays authoritative. This
 //! crate exists because the objective is evaluated tens of thousands of times per
 //! request on three-channel data, where the cost is dominated by crossing into
 //! and out of Python and SciPy rather than by arithmetic. Running an entire
@@ -24,7 +24,7 @@ const SCALED: [[f64; 3]; 3] = [
 
 /// Project onto `{ lower <= x <= upper, sum(x) == 1 }` by bisecting the shift.
 ///
-/// Mirrors `_project_capped_simplex` in `app/mixing.py`: work in `z = x - lower`
+/// Mirrors `_project_capped_simplex` in `app/formulation/optimization/objective.py`: work in `z = x - lower`
 /// so the target set is a capped simplex, then shift back.
 fn project(values: &[f64], lower: &[f64], caps: &[f64], total: f64, out: &mut [f64]) {
     let n = values.len();

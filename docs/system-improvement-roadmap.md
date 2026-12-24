@@ -43,7 +43,7 @@ until it has passed the physical validation gates in this document.
 
 ### Color capture
 
-The current implementation in `app/extraction.py`:
+The current implementation in `app/color/extraction.py`:
 
 1. accepts the complete request body in the route, then checks its byte length;
 2. applies EXIF orientation, converts to RGBA, and checks decoded pixel count;
@@ -83,12 +83,12 @@ The current API also has important boundary behavior:
 - the response reports analyzed dimensions as `width` and `height` and now
   includes `original_width` and `original_height`, first-frame animation
   metadata, ICC conversion status, and alpha policy; and
-- `app/main.py` dispatches image decoding and clustering to a threadpool so the
+- `app/api/routes/extraction.py` dispatches image decoding and clustering to a threadpool so the
   async route does not perform CPU-heavy work directly on the event loop.
 
 ### Material formulation
 
-The current implementation in `app/mixing.py`:
+The current implementation in `app/formulation/digital.py`:
 
 1. converts each ingredient's entered sRGB color to three linear RGB values;
 2. treats those three values as reflectance channels and derives K/S ratios;
@@ -97,9 +97,12 @@ The current implementation in `app/mixing.py`:
    inverting K/S as `1 / (1 + k + sqrt(k^2 + 2k))` because the textbook
    `1 + k - sqrt(k^2 + 2k)` cancels catastrophically at the K/S a dark pigment
    reaches;
-5. minimizes squared CIELAB distance with SLSQP, an analytic objective and
-   mass-balance Jacobian, and deterministic multi-starts, evaluating Lab
-   directly from reflectance rather than through an sRGB round trip;
+5. minimizes squared CIE76 Lab distance with SLSQP and deterministic
+   multi-starts, evaluating Lab directly from reflectance rather than through
+   an sRGB round trip, with an analytic Jacobian. The smooth CIE76 surrogate
+   steers the search; every candidate is rescored with CIEDE2000. Searching on
+   squared CIEDE2000 directly stalled SLSQP at single-material vertices because
+   of its hue-sector branches and weighting terms;
 6. projects candidates onto a continuous capped simplex so fractions are
    nonnegative, within inventory caps, and sum to one; and
 7. requires successful optimizer termination or an explicitly bounded,
@@ -109,13 +112,15 @@ The current implementation in `app/mixing.py`:
    vector;
 8. ranks every candidate on the dose vector that would actually be dispensed,
    so the reported CIEDE2000 describes the recipe the shop floor receives; and
-9. explains any target it cannot match, attributing the color gap to the
+9. minimizes cost subject to a declared CIEDE2000 tolerance when that
+   secondary objective is requested; and
+10. explains any target it cannot match, attributing the color gap to the
    material set, the stocked quantities, the recipe constraints, or scale
    rounding by re-solving under progressively fewer restrictions; and
-10. searches active ingredient sets exhaustively for small palettes and, beyond
+11. searches active ingredient sets exhaustively for small palettes and, beyond
     that, screens them in a cheap-then-careful cascade before spending the full
     multi-start budget on the finalists, reporting which strategy ran; and
-11. runs that screening pass in Rust when `app/native/` is built, while SLSQP
+12. runs that screening pass in Rust when `app/native/` is built, while SLSQP
     always refines the recipe that is actually dispensed.
 
 Active-set enumeration is combinatorial, so the search is deliberately bounded.
@@ -153,7 +158,7 @@ within a declared color tolerance.
 A solve holds the GIL for nearly all of its runtime, so threads cannot overlap
 two of them: eight concurrent worst-case solves measured 35.4s in eight threads
 against 29.0s run one after another, while eight processes finished in 8.1s.
-`app/main.py` therefore dispatches each solve to a worker process and bounds how
+`app/formulation/runtime.py` therefore dispatches each solve to a worker process and bounds how
 many callers queue for one, shedding load with `503` and `Retry-After` beyond
 that. The limits are per process, so additional uvicorn workers scale with them.
 
@@ -294,9 +299,8 @@ Image-derived colors remain estimates. The API and interface must distinguish
 
 ### Delta E and quality labels are provisional
 
-The optimizer still minimizes squared CIELAB distance, while the user-facing
-`delta_e` is now explicitly labeled CIEDE2000 and covered by reference-pair
-tests. Acceptance limits must be set by product family, surface, gloss,
+The optimizer and user-facing `delta_e` use CIEDE2000 and are covered by
+reference-pair tests. Acceptance limits must be set by product family, surface, gloss,
 opacity, and customer requirements; there is no universal "good" threshold
 for all products.
 
@@ -386,7 +390,7 @@ completed by software changes alone.
 
 The software-side protocol and spectral foundations are available in
 [`docs/physical-calibration-protocol.md`](physical-calibration-protocol.md),
-`app/spectral.py`, and `app/data_contract.py`. They remain disabled as a
+`app/color/spectrum.py`, and `app/calibration/contracts.py`. They remain disabled as a
 production claim until measured records satisfy the gate below.
 
 #### 2.1 Define the measurement contract
@@ -435,8 +439,8 @@ Only after Phase 2 has produced reliable measurements:
 
 The software-side residual baseline, calibration-set uncertainty, OOD scoring,
 active-learning selection, leakage-resistant evaluation, and shadow/fallback
-serving policy are implemented in `app/residual.py`, `app/evaluation.py`, and
-`app/serving.py`. Training and calibration artifacts still require the external
+serving policy are implemented in `app/calibration/residual.py`, `app/calibration/evaluation.py`, and
+`app/calibration/serving.py`. Training and calibration artifacts still require the external
 measurement dataset described by Phase 2.
 
 1. store predictions, physical outcomes, corrections, and acceptance decisions

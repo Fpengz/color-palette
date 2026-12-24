@@ -1,6 +1,6 @@
 """Optional Rust accelerator for the formulation inner loop.
 
-`app/mixing.py` is the reference implementation and stays authoritative. This
+`app/formulation/optimization/objective.py` is the reference implementation and stays authoritative. This
 package exists because a request evaluates the objective tens of thousands of
 times on three-channel data, where the cost is dominated by crossing into and
 out of Python and SciPy rather than by arithmetic. The crate runs an entire
@@ -9,7 +9,7 @@ thousands to a few hundred.
 
 Strictly an accelerator: everything works without a Rust toolchain, in which
 case :func:`load_solver` returns ``None`` and the SciPy path runs instead. The
-two are pinned against each other in ``tests/test_native.py``.
+two are pinned against each other in ``tests/formulation/test_native.py``.
 
 Build with::
 
@@ -22,7 +22,6 @@ import ctypes
 import subprocess
 import sys
 from pathlib import Path
-
 
 CRATE = Path(__file__).resolve().parent / "rust"
 LIBRARY_NAME = {

@@ -3,44 +3,221 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta id="pageDescription" name="description" content="Turn a product photo into an inventory-aware digital color recipe.">
+  <meta id="pageDescription" name="description" content="Turn a product photo into an inventory-aware visual color interpolation demo.">
   <title>Chromix — Color intelligence prototype</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Manrope:wght@400;500;600;700;800&family=Noto+Sans+SC:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="preload" href="/static/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/agent.css">
 </head>
 <body>
-  <div class="noise"></div>
-  <header class="topbar">
-    <a class="brand" href="#"><span class="brand-mark"><i></i><i></i><i></i></span> CHROMIX</a>
-    <div class="header-actions">
-      <div class="status"><i></i><span data-i18n="status">formulation engine online</span></div>
-      <div class="language-switch" role="group" aria-label="Language / 语言">
-        <span class="language-caption" data-i18n="languageLabel">LANGUAGE</span>
+  <nav id="rail">
+    <div class="wordmark" aria-label="CHROMIX"><span class="mark" aria-hidden="true"><i style="--n:0"></i><i style="--n:1"></i><i style="--n:2"></i><i style="--n:3"></i><i style="--n:4"></i><i style="--n:5"></i><i style="--n:6"></i><i style="--n:7"></i><i style="--n:8"></i></span>Chromix
+      <button id="collapse" data-i18n="menu" data-i18n-attribute="aria-label"><i data-icon="panel" aria-hidden="true"></i></button>
+    </div>
+    <button id="chatReset"><i data-icon="plus" aria-hidden="true"></i><span data-i18n="newChat"></span><kbd id="newKey">⇧ ⌘ O</kbd></button>
+    <button data-open="memory"><i data-icon="memory" aria-hidden="true"></i><span data-i18n="memory"></span></button>
+    <button data-open="skills"><i data-icon="skills" aria-hidden="true"></i><span data-i18n="skills"></span><kbd id="skillKey">⌘ K</kbd></button>
+    <h3 data-i18n="toolbox"></h3>
+    <button data-open="viewer"><i data-icon="viewer" aria-hidden="true"></i><span data-i18n="viewer"></span></button>
+    <button data-open="emission"><i data-icon="emission" aria-hidden="true"></i><span data-i18n="emission"></span></button>
+    <button data-open="compare"><i data-icon="compare" aria-hidden="true"></i><span data-i18n="compare"></span></button>
+    <button data-open="formula"><i data-icon="formula" aria-hidden="true"></i><span data-i18n="formula"></span></button>
+    <section class="history-section" aria-labelledby="historyHeading">
+      <h3 id="historyHeading" data-i18n="chatHistory"></h3>
+      <div id="chatList"></div>
+    </section>
+    <div class="rail-bottom">
+      <button data-open="settings"><i data-icon="settings" aria-hidden="true"></i><span data-i18n="settings"></span></button>
+      <button class="model" data-open="models"><i data-icon="cpu" aria-hidden="true"></i><span><b id="currentModel"></b><small id="currentProvider"></small></span><i data-icon="down" aria-hidden="true"></i></button>
+    </div>
+  </nav>
+  <button id="scrim" tabindex="-1" data-i18n="closePanel" data-i18n-attribute="aria-label"></button>
+  <main>
+    <header class="bar">
+      <button id="expand" data-i18n="menu" data-i18n-attribute="aria-label"><i data-icon="panel" aria-hidden="true"></i></button>
+      <i data-icon="agent" aria-hidden="true"></i><b id="chatHeading" data-i18n="agentName"></b>
+      <div class="language-switch">
         <a class="language-button active" href="?lang=en" data-locale="en" aria-pressed="true">EN</a>
         <a class="language-button" href="?lang=zh" data-locale="zh" aria-pressed="false">中文</a>
+
+      </div>
+    </header>
+    <div id="historyWarning" role="alert" hidden data-i18n="storageWarning"></div>
+    <div class="stage">
+      <div class="welcome">
+        <svg id="wave" viewBox="0 0 600 150" aria-hidden="true"></svg>
+        <h1 data-i18n="welcome"></h1>
+      </div>
+      <div id="chatLog" role="log" aria-labelledby="chatHeading"></div>
+      <div id="chatStatus" role="status"></div>
+      <form id="labChat" aria-labelledby="chatHeading">
+        <fieldset id="chatControls">
+          <div id="attachments"></div>
+          <label class="sr-only" for="chatQuestion" data-i18n="chatHint"></label>
+          <textarea id="chatQuestion" rows="2" maxlength="500" aria-labelledby="chatHeading"
+            data-i18n="chatHint" data-i18n-attribute="placeholder"></textarea>
+          <div class="chat-compose">
+            <button type="button" id="attach" data-i18n="uploadData" data-i18n-attribute="aria-label"><i data-icon="attach" aria-hidden="true"></i><span data-i18n="attachFile"></span></button>
+            <button type="button" data-open="skills"><i data-icon="skills" aria-hidden="true"></i><span data-i18n="skills"></span></button>
+            <button type="button" class="model-quick" data-open="models"><span id="quickModel"></span><i data-icon="down"></i></button>
+            <button type="submit" data-i18n="chatSend" data-i18n-attribute="aria-label"><i data-icon="send" aria-hidden="true"></i></button>
+          </div>
+        </fieldset>
+      </form>
+      <div class="starters">
+        <button data-open="viewer">
+          <span class="fan" aria-hidden="true"></span><i data-icon="arrow" aria-hidden="true"></i>
+          <b data-i18n="extractSkill"></b><small data-i18n="viewerIntro"></small>
+        </button>
+        <button data-open="compare">
+          <span class="discs" aria-hidden="true"></span><i data-icon="arrow" aria-hidden="true"></i>
+          <b data-i18n="compareSkill"></b><small data-i18n="compareIntro"></small>
+        </button>
+        <button data-open="emission">
+          <span class="plot" aria-hidden="true"></span><i data-icon="arrow" aria-hidden="true"></i>
+          <b data-i18n="lightSkill"></b><small data-i18n="emissionIntro"></small>
+        </button>
       </div>
     </div>
-  </header>
+    <small class="disclaimer" data-i18n="verify"></small>
+  </main>
+  <dialog id="manageChat" aria-labelledby="manageTitle">
+    <header><h2 id="manageTitle" data-i18n="manageChat"></h2>
+      <button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close"></i></button>
+    </header>
+    <form id="editChat">
+      <label for="chatName" data-i18n="chatName"></label>
+      <input id="chatName" maxlength="90" required autofocus>
+      <p data-i18n="storedHere"></p>
+      <div><button type="button" id="deleteChat" data-i18n="deleteChat"></button>
+        <button type="submit" data-i18n="renameChat"></button></div>
+    </form>
+    <div id="confirmDelete" hidden>
+      <p data-i18n="deleteWarning"></p>
+      <div><button id="cancelDelete" data-i18n="cancelDelete"></button>
+        <button id="eraseChat" data-i18n="deleteChat"></button></div>
+    </div>
+  </dialog>
+  <dialog id="skills" aria-labelledby="skillsTitle">
+    <header><h2 id="skillsTitle" data-i18n="skills"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="lab-assistant">
+      <search><i data-icon="search"></i><label class="sr-only" for="skillSearch" data-i18n="searchSkills"></label>
+        <input type="search" id="skillSearch" autofocus data-i18n="searchSkills" data-i18n-attribute="placeholder">
+      </search>
+      <div role="status"></div>
+      <button data-open="viewer"><i data-icon="viewer" aria-hidden="true"></i><span><b data-i18n="viewer"></b><small data-i18n="viewerHelp"></small></span><i data-icon="arrow" aria-hidden="true"></i></button>
+    <button data-open="emission"><i data-icon="emission" aria-hidden="true"></i><span><b data-i18n="emission"></b><small data-i18n="emissionHelp"></small></span><i data-icon="arrow" aria-hidden="true"></i></button>
+    <button data-open="compare"><i data-icon="compare" aria-hidden="true"></i><span><b data-i18n="compare"></b><small data-i18n="compareHelp"></small></span><i data-icon="arrow" aria-hidden="true"></i></button>
+    <button data-open="formula"><i data-icon="formula" aria-hidden="true"></i><span><b data-i18n="formula"></b><small data-i18n="formulaHelp"></small></span><i data-icon="arrow" aria-hidden="true"></i></button></div>
+  </dialog>
+  <dialog id="models" aria-labelledby="modelsTitle">
+    <header>
+      <h2 id="modelsTitle" data-i18n="models"></h2>
+      <button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button>
+    </header>
+    <form id="modelForm" autocomplete="off">
+      <label><span data-i18n="provider"></span><select id="provider"></select></label>
+      <label><span data-i18n="modelId"></span>
+        <input id="modelId" maxlength="160" required spellcheck="false" autocapitalize="off">
+      </label>
+      <datalist id="installed"></datalist>
+      <label id="keyGroup" hidden><span data-i18n="apiKey"></span>
+        <input id="providerKey" type="password" autocomplete="off" maxlength="4096">
+      </label>
+      <label class="model-tools"><input id="modelTools" type="checkbox"><span data-i18n="callTools"></span></label>
+      <p id="modelNotice"></p>
+      <div id="modelError" role="alert"></div>
+      <button type="submit" data-i18n="useModel"></button>
+    </form>
+  </dialog>
+  <dialog id="settings" aria-labelledby="settingsTitle">
+    <header><h2 id="settingsTitle" data-i18n="settings"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="lab-assistant"><button data-open="models" data-i18n="models"></button><section id="chatSettings">
 
-  <main>
-    <section class="hero">
-      <div class="eyebrow" data-i18n="eyebrow">COLOR INTELLIGENCE / MANUFACTURING</div>
-      <h1><span data-i18n="heroTitleBefore" data-i18n-html="true">From product photo<br>to </span><em data-i18n="heroTitleAccent">mixing recipe.</em></h1>
-      <p data-i18n="heroDescription">Choose the color your customer wants. Estimate a mix from materials you already have. Scale every ingredient to the exact batch.</p>
-      <div class="hero-flow" data-i18n="workflow" data-i18n-attribute="aria-label" aria-label="Workflow">
-        <div><b>01</b><span data-i18n="capture">Capture</span></div><i>→</i><div><b>02</b><span data-i18n="analyze">Analyze</span></div><i>→</i><div><b>03</b><span data-i18n="formulate">Formulate</span></div>
+          <label for="systemPrompt" data-i18n="settingsPrompt"></label>
+          <textarea id="systemPrompt" rows="4" maxlength="800"></textarea>
+          <label for="chatDepth" data-i18n="settingsDepth"></label>
+          <select id="chatDepth">
+            <option value="0" data-i18n="settingsOff"></option>
+            <option>1</option><option>2</option><option selected>3</option>
+          </select>
+          <label><input type="checkbox" id="autoRecall"><span data-i18n="autoRecall"></span></label>
+          <label><input type="checkbox" id="cloudRecall"><span data-i18n="cloudRecall"></span></label>
+          <label for="captionModel" data-i18n="captionModel"></label>
+          <input id="captionModel" maxlength="160" placeholder="qwen3-vl:4b" spellcheck="false" list="installed">
+          <p data-i18n="visionHelp"></p>
+          <p data-i18n="recallHelp"></p>
+          <p data-i18n="settingsHelp"></p>
+          <button type="button" id="saveSettings" data-i18n="settingsSave"></button>
+          <button type="button" id="defaultPrompt" data-i18n="settingsDefault"></button>
+          </section></div>
+  </dialog>
+  <dialog id="memory" aria-labelledby="memoryTitle">
+    <header><h2 id="memoryTitle" data-i18n="memory"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="lab-assistant"><p data-i18n="memoryHelp"></p><label for="chatMemory" data-i18n="settingsMemory"></label>
+          <textarea id="chatMemory" rows="3" maxlength="800" data-i18n="memoryExample"
+            data-i18n-attribute="placeholder"></textarea>
+          <button id="saveMemory" data-i18n="settingsSave"></button><button type="button" id="forgetMemory" data-i18n="settingsForget"></button>
+          <section class="trial-memory trial-panel" aria-labelledby="trialTitle">
+        <div class="lab-head">
+          <h3 id="trialTitle" data-i18n="trialTitle"></h3>
+          <button type="button" id="recordTrial" disabled data-i18n="trialRecord"></button>
+        </div>
+        <p data-i18n="trialHelp"></p>
+        <div id="trialStatus" role="status"></div>
+        <div id="trialDrafts" aria-live="polite"></div>
+        <details>
+          <summary><span data-i18n="trialStored"></span> (<span id="trialCount">0</span>)</summary>
+          <div id="trialLibrary"></div>
+        </details>
+      </section>
+</div>
+  </dialog>
+  <dialog id="compare" aria-labelledby="compareTitle">
+    <header><h2 id="compareTitle" data-i18n="compare"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="lab-assistant"><div class="lab-head">
+
+        <div>
+          <button type="button" id="labExample" data-i18n="labExample">Try example</button>
+          <button type="button" id="labClear" data-i18n="labClear">Clear</button>
+        </div>
       </div>
-    </section>
-
-    <section class="workspace">
-      <div class="step-heading">
-        <span>01</span>
-        <div><p data-i18n="colorCapture">COLOR CAPTURE</p><h2 data-i18n="colorQuestion">What color are we making?</h2></div>
+      <p data-i18n="labHelp"></p>
+      <div class="lab-grid">
+        <div id="labInputs">
+          <fieldset>
+            <legend data-i18n="labTarget"></legend>
+            <label>L*<input type="number" step="any" min="0" max="100" required></label>
+            <label>a*<input type="number" step="any" min="-200" max="200" required></label>
+            <label>b*<input type="number" step="any" min="-200" max="200" required></label>
+          </fieldset>
+          <fieldset>
+            <legend data-i18n="labMeasured"></legend>
+            <label>L*<input type="number" step="any" min="0" max="100" required></label>
+            <label>a*<input type="number" step="any" min="-200" max="200" required></label>
+            <label>b*<input type="number" step="any" min="-200" max="200" required></label>
+          </fieldset>
+        </div>
+        <div class="lab-report" role="status" aria-atomic="true">
+          <div class="lab-score">ΔE00 <strong id="labScore">—</strong></div>
+          <p id="labMessage"></p>
+          <div id="labAdvice"></div>
+        </div>
       </div>
-
-      <div class="capture-grid">
+      <p data-i18n="labLimit"></p>
+      <div class="agent-baseline">
+          <button type="button" id="pinSample" disabled></button>
+          <span id="pinStatus" role="status"></span>
+        </div>
+        <div id="trialRecall" class="trial-memory" aria-live="polite"></div>
+        <button type="button" data-i18n="chatWhy"></button>
+          <button type="button" data-action="plan_trial" data-i18n="chatHow"></button>
+          <button type="button" data-action="compare_previous" data-i18n="comparePin"></button>
+          <button id="useLab" data-i18n="useLab" disabled></button></div>
+  </dialog>
+  <dialog id="viewer" aria-labelledby="viewerTitle">
+    <header><h2 id="viewerTitle" data-i18n="viewer"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="workspace"><div class="capture-grid">
         <div class="dropzone" id="dropzone" tabindex="0" role="button" data-i18n="uploadImage" data-i18n-attribute="aria-label" aria-label="Upload a product image">
           <input type="file" id="imageInput" accept="image/png,image/jpeg,image/webp">
           <div class="drop-empty" id="dropEmpty">
@@ -80,12 +257,11 @@
         </div>
       </div>
 
-      <div class="step-heading formula-heading">
-        <span>02</span>
-        <div><p data-i18n="formulationEstimate">FORMULATION ESTIMATE</p><h2 data-i18n="buildPrototype">Build the prototype mix.</h2></div>
-      </div>
-
-      <div class="formula-grid">
+      <p id="imageError" role="alert"></p><button data-open="formula"><i data-icon="formula" aria-hidden="true"></i><span data-i18n="formula"></span></button><button id="useImage" data-i18n="useImage" disabled></button></div>
+  </dialog>
+  <dialog id="formula" aria-labelledby="formulaTitle">
+    <header><h2 id="formulaTitle" data-i18n="formula"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="workspace"><div id="mixTarget"></div><button data-open="viewer"><i data-icon="viewer" aria-hidden="true"></i><span data-i18n="viewer"></span></button><div class="formula-grid">
         <section class="material-card">
           <div class="batch-row">
             <div><label for="batchMass" data-i18n="productionBatch">Production batch</label><p data-i18n="totalRequiredMaterial">Total required material</p></div>
@@ -114,16 +290,19 @@
           <p class="model-note" data-i18n="modelNote">Digital estimate. Production recipes require calibration using measured material samples.</p>
         </aside>
       </div>
-    </section>
-
-    <section class="value-strip">
-      <div><b>↓</b><span><strong data-i18n="lessTrial">Less trial &amp; error</strong><span data-i18n="lessTrialText">Optimize before the first physical batch.</span></span></div>
-      <div><b>◎</b><span><strong data-i18n="inventoryAware">Inventory aware</strong><span data-i18n="inventoryAwareText">Never recommend material you don't have.</span></span></div>
-      <div><b>↗</b><span><strong data-i18n="scaleInstantly">Scale instantly</strong><span data-i18n="scaleInstantlyText">From a 1 kg sample to large-batch planning.</span></span></div>
-    </section>
-  </main>
-
-  <footer><span>CHROMIX / PROTOTYPE 01</span><span data-i18n="footerTagline">COLOR SCIENCE × MATERIAL INTELLIGENCE</span></footer>
+<button id="useMix" data-i18n="useMix" disabled></button></div>
+  </dialog>
+  <dialog id="emission" aria-labelledby="emissionTitle">
+    <header><h2 id="emissionTitle" data-i18n="emission"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
+    <div class="lab-assistant">
+      <p data-i18n="csvHelp"></p>
+      <input id="csv" type="file" accept=".csv,.txt">
+      <button id="sampleLight" data-i18n="sampleLight"></button>
+      <textarea id="samples" rows="5" maxlength="64000" placeholder="450, 0.52&#10;500, 0.91&#10;550, 0.36" data-i18n="emission" data-i18n-attribute="aria-label"></textarea>
+      <div id="spectrum" role="status"></div>
+      <button id="useLight" data-i18n="useLight" disabled></button></div>
+  </dialog>
+  <div id="settingsStatus" role="status"></div>
   <script type="module" src="/static/app.js?v=6"></script>
 </body>
 </html>

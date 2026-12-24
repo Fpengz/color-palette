@@ -16,7 +16,7 @@ class CodedError(ValueError):
     which covers this for free -- but only while they stay ordinary attributes
     and the constructor stays callable with the message alone. Adding
     ``__slots__`` or a required keyword would break that silently, so
-    ``tests/test_concurrency.py`` pins the behavior.
+    ``tests/api/test_concurrency.py`` pins the behavior.
     """
 
     def __init__(self, message: str, *, code: str | None = None, **params: object) -> None:
