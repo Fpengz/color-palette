@@ -1,0 +1,170 @@
+# Color assistant
+
+The assistant at `/` works with photos, Lab readings, emission spectra and digital
+recipe estimates. It does not read or change the shade records described in the
+[records guide](records-guide.md).
+
+Press **⌘ K** on Mac or **Ctrl K** elsewhere to search skills. Use the arrow
+keys and Enter to open a tool. In chat, Shift+Enter adds a line. You can
+paste a photo directly or drag an image or CSV onto the composer.
+
+## Conversation history
+
+**New chat** starts a separate workspace. Open **Recent chats** in the sidebar
+to return to an earlier one. Use the three-dot button beside a title to rename
+or delete a conversation. Reopening the same site restores the last selected chat.
+
+IndexedDB stores messages, uploaded images, tool results, checklists, the
+composer draft, attached data, inventory, Lab readings and pinned baseline
+in the current browser profile. Conversations waiting for input can continue
+after reload. Switching conversations stops a running request. Opening a chat
+does not replay requests. Model settings and confirmed memories are shared
+across conversations. API keys are excluded from chat records.
+
+Use the same protocol, hostname and port to find your chats. Anyone using
+that browser profile can view them. Clearing site data removes local history.
+If storage is blocked or full, Chromix warns you and keeps affected chats in
+the open tab where possible. History does not sync between devices.
+
+### Automatic recall
+
+Ask “Show my previous recipe for coral-cup.png” or “Find the last trial for
+Lab 60, 0, 2”. **From previous chats** shows up to three matches. Select a
+title to jump to its original result. After recalling a palette, try “Mix
+2 kg of the second color” to run a fresh estimate with the current inventory.
+
+Chromix searches other chats in this browser by words, filenames, ingredients,
+swatches and Lab values. Similar colors do not establish material equivalence.
+Direct lookups work without a model. **Settings** lets you disable automatic
+search or opt in to sharing retrieved excerpts and matching trial notes with
+cloud models. Local models may use these excerpts by default. Search excludes
+drafts and credentials from model settings. The original image stays in browser
+history and is never included in a recalled model excerpt.
+
+### Visual product search
+
+Upload a product photo or ask “Find similar products and compare their palettes,
+recipes and trials.” With automatic recall on, Chromix searches the other chats
+in this browser. The first search indexes older images. The browser caches
+vectors and removes them with the source chat. A title opens the original photo.
+
+The local FastAPI service downloads [MobileNetV2](https://huggingface.co/onnxmodelzoo/mobilenetv2-12)
+weights on first use (14 MB, SHA-256 verified, cached under
+`~/.cache/chromix/`). Images go to the app server for processing. The selected
+cloud chat provider receives no image from visual search. In **Settings**,
+choose an installed local Ollama vision model for optional image labels
+(default `qwen3-vl:4b`) or leave it blank. Labels can arrive after results.
+If weights are unavailable, search falls back to palette and filename matches.
+
+Visual similarity is cosine similarity between 1,280-dimensional image
+embeddings. The 0.72 cutoff and three-chat limit are retrieval heuristics.
+A similar shape or background can match unrelated products. Check the original
+chat before reusing results. The comparison uses the latest recipe targeting
+a swatch from that photo and shows trial evidence recorded before the next
+photo. Ingredient shares use the recorded masses. Missing measurements stay
+blank or are marked unavailable. Visual similarity cannot verify resin,
+process conditions or suitability of a recipe.
+
+## Agent and models
+
+Try “Extract a palette from this image, mix 5 kg of the second color and
+compare the predicted color with the target.” Attach the image now or when
+Chromix asks for it. Each step displays its status and results. Missing inputs
+pause the sequence. Failure and cancellation stop subsequent steps.
+The comparison uses unrounded Lab values from the solver. Swatch hex codes
+are rounded for display.
+
+Select the model at the bottom of the sidebar or open **Settings → Model settings**.
+Choose a provider and enter its model ID. Ollama lists installed models.
+LM Studio uses its local server at port 1234. OpenAI, Qwen (international or
+China), DeepSeek and OpenRouter use their respective Chat Completions
+endpoints. Enter a key for the selected service and region. Disable model
+tool calls for models without function calling. Explicit requests still run
+through the built-in tool planner.
+
+Local model preferences persist in browser storage. The cloud selection and key
+last until you reload or change provider. The browser passes that key to FastAPI
+in a request header. Use localhost or HTTPS and keep request headers out of logs.
+Cloud requests may be billed and include conversation context, notes,
+trial details, and attached tool results. Use only approved data. Extraction,
+formulation and numeric comparisons run locally.
+
+### Default local setup
+
+Run Ollama on the same computer as FastAPI. Start it with
+`OLLAMA_NO_CLOUD=1 ollama serve` if it is not running. Check `ollama list`
+and run `ollama pull qwen3:8b` only if the model is missing (one-time download).
+
+Ask in chat or drop a photo or spectrum CSV into the composer. Chromix runs
+the selected tool inline and asks for missing inputs in the conversation.
+Try “Compare #D8503F and #D0362B”, “Mix 5 kg of #D8503F”, or
+“Compare Lab 60, 0, 2 vs 57.2, 0.8, 4.1” followed by “Plan a trial”.
+Common requests run without inference. For other questions the selected model can
+request a sequence of tools. The client takes numeric inputs from your request and workspace.
+Mixes use the current inventory and batch size unless you specify a mass.
+After uploading a photo, select a swatch or use the most prevalent color by
+default. The agent receives palette values, a sampled spectrum with its first
+maximum, or recipe estimates including ingredient names and masses. Images go
+to FastAPI for extraction. The model does not receive image pixels.
+
+**Light emission** accepts a two-column CSV with increasing wavelengths in nm
+(380–780) and nonnegative relative intensities. The example is synthetic.
+The peak is the strongest sampled point. It is independent of the image palette.
+
+For measured comparisons, open **Lab comparison** and enter target and measured
+Lab values under identical measurement conditions.
+Ask a question or select a prompt. Changing the readings resets the recent turns sent to the model. The browser sends up to three prior
+turns (select 0–3 in AI settings). Zero excludes previous turns but still
+includes explicitly saved background. Optional `system_prompt` and `memory`
+fields accept 800 characters each. The former customizes role and response
+style within fixed measurement rules. The latter provides unverified context,
+not evidence about a particular batch. Both persist in browser local storage
+for this origin and are sent with each question. Deleting a chat leaves saved notes and confirmed trials
+intact. **Clear notes and all trial memories** removes those shared records.
+Delete individual chats to remove any copies shown in their transcripts. Keep the app bound to localhost and avoid identifying customer data.
+
+`POST /api/lab/chat` accepts, for example:
+
+```json
+{"locale":"zh","target":[60,0,2],"measured":[57.2,0.8,4.1],"question":"如何排查偏黄？","history":[]}
+```
+
+### Operator-confirmed trial memory
+
+Select **Record this trial** before changing the measured values. Each draft
+captures the current target, measured Lab, ΔE00, and the previous recorded
+score for the same target in this session, if present. The previous score is
+measurement evidence even if its draft was discarded. The separate pinned
+baseline is for explicit agent comparisons.
+
+The selected model can receive up to eight recent operator messages
+since the last chat reset, independently of the conversational history depth.
+AI replies are excluded. Check the source messages and edit omissions before
+selecting **Confirm and remember**. Offline or without conversation facts,
+add the actual intervention by hand. Unsaved drafts disappear on reload.
+
+Confirmed records stay in this browser's local storage, accessible to other
+users of the same profile. Delete individual entries under **Confirmed
+experiences**. On a new reading the page surfaces up to two confirmed trials
+within a target ΔE76 of 3, nearest first and newest on ties. This is a search
+heuristic, not a pass threshold. Check the resin and process manually.
+Matching records accompany local model questions in the `experience` field.
+Cloud models receive them only when recall sharing is enabled in **Settings**.
+They do not change measurement math, trigger training or authorize dosing.
+
+To compare trials, pin the measured Lab, keep the same target and enter the
+next measured Lab. Ask “Did the color improve? Plan the next trial.” The agent
+can run both tools and show a comparison and a checkable trial plan. Editing the
+target or loading an example removes the baseline. The checklist and pinned
+baseline are saved with the conversation.
+
+Optional `previous` holds the prior measured Lab for the same target. Use
+`action` to explicitly select `compare_previous` or `plan_trial`, or omit it
+for model selection. Each tool runs at most once per request, using only
+validated readings. The response includes `tools` when tools ran. Positive
+`reduction` means a smaller ΔE00, which does not establish acceptance.
+
+It returns an `answer` string. Previous turns use `question` and `answer` pairs.
+FastAPI recomputes CIEDE2000 and signed differences before calling the selected model.
+If chat is unavailable (503), the numerical report still works. Treat model
+suggestions as hypotheses for controlled trials. No recipe is applied automatically.

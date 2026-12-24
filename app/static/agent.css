@@ -33,9 +33,10 @@ button:hover:not(:disabled) { transition:background-color .16s,border-color .16s
   transform:rotate(calc(var(--n)*40deg)) skew(-15deg); border-radius:80% 30% 65% 45%;
   background:hsl(calc(var(--n)*40 + 227) 88% 62%); mix-blend-mode:multiply;
 }
-#rail button { font-size:14px; font-weight:550; padding:12px; border-radius:10px; width:100%; flex:none; color:#424250; }
+#rail a { display:flex; align-items:center; gap:11px; text-decoration:none; }
+#rail button,#rail a { font-size:14px; font-weight:550; padding:12px; border-radius:10px; width:100%; flex:none; color:#424250; }
 #rail #collapse { margin-left:auto; width:auto; padding:6px; color:var(--muted); }
-#rail button:hover,.chat-compose button:hover,#skills button:hover { background:#ebebf3; }
+#rail button:hover,#rail a:hover,.chat-compose button:hover,#skills button:hover { background:#ebebf3; }
 #rail #chatReset { margin:29px 0 12px; background:#ebe7ff; color:#5637cc; font-weight:700; }
 #rail #chatReset:hover { background:#e2dcff; }
 kbd { font:500 11px Manrope,sans-serif; margin-left:auto; color:var(--muted); }
@@ -273,7 +274,7 @@ dialog .lab-assistant { padding:20px; margin:0; }
 .bar .language-switch { flex:none; }
 @media(max-height:830px) {
   #rail { padding-block:12px; }
-  #rail button { padding-block:9px; }
+  #rail button,#rail a { padding-block:9px; }
   #rail h3 { margin-top:10px; padding-top:13px; }
   #rail #chatReset { margin:16px 0 6px; }
 }

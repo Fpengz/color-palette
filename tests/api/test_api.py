@@ -16,12 +16,21 @@ def test_health_and_home() -> None:
     assert "CHROMIX" in client.get("/").text
 
 
+def test_records_page_is_served() -> None:
+    page = client.get("/records")
+
+    assert page.status_code == 200
+    assert "/static/records.js?v=1" in page.text
+    assert client.get("/static/records.js").status_code == 200
+    assert client.get("/static/records.css").status_code == 200
+
+
 def test_home_exposes_chinese_demo_locale() -> None:
     page = client.get("/").text
 
     assert 'data-locale="zh"' in page
     assert 'href="?lang=zh"' in page
-    assert '/static/app.js?v=6' in page
+    assert '/static/app.js?v=7' in page
     assert "中文" in page
     assert "pageDescription" in page
 

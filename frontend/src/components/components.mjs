@@ -3,12 +3,12 @@ import {
   createElement, MessageSquare, Ellipsis, PanelLeft, Plus, X, ArrowUp, ArrowUpRight, Image, Layers,
   Sparkles, AudioLines, Blend, FlaskConical, Settings2, Cpu, Paperclip, ChevronDown,
   CircleCheck, LoaderCircle, TriangleAlert, Copy, Check, Search, Keyboard, Globe,
-  CirclePause, CircleStop, CircleHelp, WandSparkles, Pipette, CornerDownLeft,
+  CirclePause, CircleStop, CircleHelp, WandSparkles, Pipette, CornerDownLeft, ClipboardList,
 } from "lucide";
 
 const icons = {
   panel: PanelLeft, plus: Plus, close: X, send: ArrowUp, arrow: ArrowUpRight,
-  viewer: Image, memory: Layers, skills: WandSparkles, emission: AudioLines,
+  records: ClipboardList, viewer: Image, memory: Layers, skills: WandSparkles, emission: AudioLines,
   compare: Blend, formula: FlaskConical, settings: Settings2, cpu: Cpu,
   attach: Paperclip, down: ChevronDown, search: Search, keyboard: Keyboard,
   globe: Globe, help: CircleHelp, agent: Sparkles, enter: CornerDownLeft,

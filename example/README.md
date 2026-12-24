@@ -1,6 +1,6 @@
-# Demo samples
+# Sample files
 
-These synthetic product photos are ready to drag onto the Chromix upload area during a demo.
+These synthetic product photos work with the color assistant.
 
 | File | Product | Product-color swatches typically extracted |
 | --- | --- | --- |
@@ -8,14 +8,14 @@ These synthetic product photos are ready to drag onto the Chromix upload area du
 | `teal-crate.png` | HDPE storage crate | `#043B3C`, `#0C5A5C`, `#25787B` |
 | `yellow-hard-hat.png` | ABS safety helmet | `#EEA806`, `#EFB748` |
 
-## Suggested pitch flow
+## Try them in the assistant
 
-1. Start with `coral-cup.png` and upload it in **Color Capture**.
-2. Point out that Chromix keeps the full-frame palette available but does not silently treat its largest cluster as the product.
-3. Click **Select Region**, drag over the cup, and choose the bright coral swatch (`#EE4C3A` or its nearest extracted value).
-4. Keep the default 230 kg batch and material inventory.
-5. Select **Calculate Formula** to show ingredient masses, inventory limits, estimated cost, and predicted digital ΔE.
-6. Repeat with the crate or helmet to demonstrate that the same inventory can be optimized for very different targets.
+1. Open <http://127.0.0.1:8000/> and drop `coral-cup.png` onto the message box.
+2. Ask "Extract a palette from this image". The largest color area is often the background.
+3. Choose the coral swatch nearest `#EE4C3A`, or open **Image viewer** and select a region.
+4. Ask "Mix 5 kg" to estimate a digital recipe from the current inventory.
+
+`material-palette.json` lists the default inventory and its 230 kg batch.
 
 The listed colors are extraction examples rather than certified product measurements. Lighting, compression, and surface reflections naturally create several visible colors on one physical object. Production calibration should use controlled lighting or spectrophotometer readings.
 

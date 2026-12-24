@@ -34,6 +34,11 @@ residual, uncertainty, and fallback-serving primitives. Those primitives are
 not a calibration artifact: they remain outside the production claim until
 the records and validation evidence below exist.
 
+Shade records in the app collect the pilot's materials, lots, process settings and
+readings. They accept partial entries and do not replace this contract. Fields such
+as the instrument standard check, conditioning and raw file location still need to be
+kept with the factory's files.
+
 ## Procedure
 
 1. Calibrate the instrument according to the instrument manufacturer's
@@ -60,7 +65,7 @@ the records and validation evidence below exist.
 | 仪器重复性 | 同一块色板在相同设置下至少测量三次 | 每次读数、均值和离散程度 |
 | 生产重复性 | 选一组灰色配方，独立重新称量、混料、挤出和制板 | 各批次的色板均值及批间差异 |
 
-每个客户目标对应一个任务编号，每轮打样另设样品编号，同板复测用读数序号区分。用样品编号关联以下厂内记录，按上方测量规范补齐字段。
+每个客户目标对应一个任务编号，每轮打样另设样品编号，同板复测用读数序号区分。在[打样记录](records-guide.md)中录入，用样品编号关联以下厂内记录，并按上方测量规范补齐字段。
 
 - 原料牌号、批次、实际称量值及单位。
 - 机台、各区温度、螺杆转速、样板厚度和冷却条件。

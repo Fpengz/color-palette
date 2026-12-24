@@ -47,6 +47,15 @@ def test_both_locales_define_the_same_keys() -> None:
     assert LOCALES["en"].keys() == LOCALES["zh"].keys()
 
 
+def test_missing_record_information_is_translated() -> None:
+    source = (ROOT / "app/records/results.py").read_text(encoding="utf-8")
+    checks = source.split("checks = {")[1].split("}")[0]
+    codes = set(re.findall(r'^        "(\w+)": ', checks, re.MULTILINE))
+    assert len(codes) == 13
+    for translations in LOCALES.values():
+        assert {f"missing_{code}" for code in codes} <= translations.keys()
+
+
 def test_every_raised_error_code_is_translated() -> None:
     errors = {key for key in MESSAGES if key.startswith("error_")}
     assert errors

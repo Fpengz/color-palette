@@ -1,0 +1,120 @@
+# API examples
+
+Interactive documentation for every endpoint is at <http://127.0.0.1:8000/docs>.
+
+## Image and digital formulation
+
+Analyze a complete image or an explicit pixel region. The API uses decoded
+content rather than trusting the client MIME type.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/extract \
+  -F "file=@example/coral-cup.png" \
+  -F "colors=5" \
+  -F "roi_x=120" -F "roi_y=80" -F "roi_width=640" -F "roi_height=640"
+```
+
+Submit a target and inventory to the digital formulation engine. The
+`target_source` value records how the target was selected; it does not imply
+physical calibration.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/mix \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "target": "#EE4C3A",
+    "target_source": "roi",
+    "batch_kg": 1,
+    "ingredients": [
+      {"name": "Resin", "color": "#EFE9DB", "available_kg": 10},
+      {"name": "Red", "color": "#D92F26", "available_kg": 10, "strength": 10}
+    ],
+    "constraints": {
+      "minimum_dose_kg": 0.001,
+      "scale_increment_kg": 0.0001,
+      "preferred_ingredient_count": 2
+    }
+  }'
+```
+
+Every `/api/mix` response carries a `target_reachability` block. When the
+target cannot be matched it names the causes, each as a stable `code` plus
+`params` for localization and an English `message`:
+
+```json
+{
+  "status": "unreachable",
+  "summary": "This target is out of reach for the current inventory; the closest mix is 5.1 Delta E away.",
+  "reasons": [
+    {
+      "code": "inventory_limited",
+      "message": "The closest recipe needs more material than is in stock; running out costs 4.7 Delta E. Fully consumed: Carbon black.",
+      "params": {"penalty_delta_e": 4.68, "exhausted_materials": ["Carbon black"]}
+    }
+  ],
+  "suggestions": [{"code": "restock_materials", "message": "Restock Carbon black.", "params": {"materials": ["Carbon black"]}}],
+  "attribution": {
+    "material_gamut_delta_e": 0.4,
+    "inventory_penalty_delta_e": 4.68,
+    "constraint_penalty_delta_e": 0.0,
+    "dispensing_penalty_delta_e": 0.0
+  }
+}
+```
+
+Failures follow the same pattern. A rejected request returns `detail.message`
+in English plus a `reason_code` and `reason_params`, so a client can render the
+failure in its own language:
+
+```json
+{
+  "code": "formulation_failed",
+  "message": "Only 248.000 kg is available for a 500.000 kg batch",
+  "reason_code": "insufficient_inventory",
+  "reason_params": {"available_kg": 248.0, "batch_kg": 500.0}
+}
+```
+
+`attribution` re-solves the same target under progressively fewer restrictions,
+so it separates a color the materials simply cannot make from one blocked only
+by stock levels, shop-floor constraints, or the dispensing scale. Constraint
+combinations that no recipe can satisfy are rejected up front with the blocking
+rule named, rather than returning a bare search failure.
+
+Use `POST /api/target/validate` for source-specific target metadata. It
+accepts `spectrophotometer`, `lab`, `controlled_image`, and `hex` payloads and
+returns `pending` calibration status until a validated material calibration is
+configured.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/target/validate \
+  -H 'Content-Type: application/json' \
+  -d '{"source": "hex", "hex_color": "#EE4C3A"}'
+```
+
+## Shade records
+
+Create a job with its target and measurement conditions. Every reading in the
+job shares those conditions. The response includes the job `id`.
+
+```bash
+curl -X POST http://127.0.0.1:8000/api/records/jobs \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "code": "G-001", "customer_code": "C-07", "color_name": "Gray", "resin": "PP",
+    "tolerance": 1.0, "formula": "de2000",
+    "conditions": {"instrument": "Example meter", "illuminant": "D65", "observer": "10", "geometry": "d:8", "sci_sce": "SCI"},
+    "target": {"lab": [52.0, -0.4, -1.2]}
+  }'
+```
+
+| Request | Purpose |
+|---|---|
+| `GET /api/records/jobs` | List jobs with their latest result |
+| `GET`, `PUT`, `DELETE /api/records/jobs/{id}` | Open, edit or delete a job. Finalizing a sample locks its job. Only jobs without samples can be deleted. |
+| `POST /api/records/jobs/{id}/samples` | Add a draft sample round |
+| `PUT /api/records/samples/{id}` | Replace a draft |
+| `POST /api/records/samples/{id}/finalize` | Record the decision and lock the sample |
+| `POST /api/records/spectra/parse` | Read reflectance text without saving it |
+| `GET /api/records/jobs/{id}/export.csv` | Export one job for Excel |
+| `GET /api/records/backup` | Download a copy of the database |

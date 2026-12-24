@@ -3,11 +3,11 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta id="pageDescription" name="description" content="Turn a product photo into an inventory-aware visual color interpolation demo.">
-  <title>Chromix — Color intelligence prototype</title>
+  <meta id="pageDescription" name="description" content="Palettes, spectra and color matching for plastics.">
+  <title>Chromix — Color agent</title>
   <link rel="preload" href="/static/manrope.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="/static/styles.css">
-  <link rel="stylesheet" href="/static/agent.css">
+  <link rel="stylesheet" href="/static/agent.css?v=7">
 </head>
 <body>
   <nav id="rail">
@@ -17,6 +17,7 @@
     <button id="chatReset"><i data-icon="plus" aria-hidden="true"></i><span data-i18n="newChat"></span><kbd id="newKey">⇧ ⌘ O</kbd></button>
     <button data-open="memory"><i data-icon="memory" aria-hidden="true"></i><span data-i18n="memory"></span></button>
     <button data-open="skills"><i data-icon="skills" aria-hidden="true"></i><span data-i18n="skills"></span><kbd id="skillKey">⌘ K</kbd></button>
+    <a href="/records"><i data-icon="records" aria-hidden="true"></i><span data-i18n="recTitle"></span></a>
     <h3 data-i18n="toolbox"></h3>
     <button data-open="viewer"><i data-icon="viewer" aria-hidden="true"></i><span data-i18n="viewer"></span></button>
     <button data-open="emission"><i data-icon="emission" aria-hidden="true"></i><span data-i18n="emission"></span></button>
@@ -303,6 +304,6 @@
       <button id="useLight" data-i18n="useLight" disabled></button></div>
   </dialog>
   <div id="settingsStatus" role="status"></div>
-  <script type="module" src="/static/app.js?v=6"></script>
+  <script type="module" src="/static/app.js?v=7"></script>
 </body>
 </html>

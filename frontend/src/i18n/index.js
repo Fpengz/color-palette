@@ -2,6 +2,7 @@ import en from "./en.json";
 import zh from "./zh.json";
 
 export const translations = { en, zh };
+const browserLocale = navigator.language?.toLowerCase().startsWith("zh") ? "zh" : "en";
 const localeFromUrl = new URLSearchParams(window.location.search).get("lang");
 export let currentLocale = ["en", "zh"].includes(localeFromUrl)
   ? localeFromUrl
@@ -9,9 +10,9 @@ export let currentLocale = ["en", "zh"].includes(localeFromUrl)
       try {
         return ["en", "zh"].includes(localStorage.getItem("chromix-locale"))
           ? localStorage.getItem("chromix-locale")
-          : "en";
+          : browserLocale;
       } catch {
-        return "en";
+        return browserLocale;
       }
     })();
 

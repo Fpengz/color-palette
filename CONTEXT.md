@@ -3,7 +3,8 @@
 ## Target
 
 The color the user wants to make. A target may be entered manually or selected
-from a full-frame palette or a region of an uploaded image.
+from a full-frame palette or a region of an uploaded image. In a shade job it is a
+measured Lab reading or reflectance spectrum.
 
 ## Target capture
 
@@ -36,3 +37,23 @@ and held-out validation are available.
 
 The explanation of why a target is matched, approximated, or out of reach for
 the current material set, inventory, constraints, or dispensing scale.
+
+## Shade job
+
+One customer target with its tolerance and measurement conditions. Every sample
+in the job is compared with that target. In Chinese: 调色任务.
+
+## Sample
+
+One physical trial round in a shade job, with its own number, weighed materials,
+process settings and readings. In Chinese: 打样.
+
+## Reading
+
+One instrument measurement of a target or sample. Repeated readings of one plaque
+belong to the same sample.
+
+## Finalize
+
+The colorist's named decision to accept or reject a sample. It locks the sample
+and its job's target, tolerance and conditions. In Chinese: 定稿.

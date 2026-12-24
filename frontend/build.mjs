@@ -4,17 +4,17 @@ import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
 const root = "app/static";
 await mkdir(root, { recursive: true });
 await build({
-  entryPoints: ["frontend/src/main.js"],
-  outfile: root + "/app.js",
+  entryPoints: { app: "frontend/src/main.js", records: "frontend/src/records.js" },
+  outdir: root,
   bundle: true,
   format: "esm",
   minify: true,
   target: "es2021",
   supported: { "template-literal": false },
-  banner: { js: "// Generated from frontend/src/main.js by npm run build. See ui-licenses.txt." },
+  banner: { js: "// Generated from frontend/src by npm run build. See ui-licenses.txt." },
 });
-await copyFile("frontend/index.html", root + "/index.html");
-for (const file of ["styles.css", "agent.css"]) {
+for (const file of ["index.html", "records.html"]) await copyFile("frontend/" + file, root + "/" + file);
+for (const file of ["styles.css", "agent.css", "records.css"]) {
   await copyFile("frontend/src/styles/" + file, root + "/" + file);
 }
 

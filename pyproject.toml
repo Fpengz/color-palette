@@ -1,7 +1,7 @@
 [project]
 name = "chromix"
 version = "0.1.0"
-description = "Pitch-ready image color extraction and plastic color formulation demo"
+description = "Local shade records and color tools for plastics compounding"
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -15,6 +15,9 @@ dependencies = [
     "scipy>=1.16.1",
     "uvicorn[standard]>=0.35.0",
 ]
+
+[project.scripts]
+chromix = "app.__main__:main"
 
 [dependency-groups]
 dev = [
