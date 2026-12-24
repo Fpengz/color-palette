@@ -42,7 +42,7 @@ export function openConversations() {
   });
 }
 
-export function conversationTitle(snapshot, fallback) {
+function conversationTitle(snapshot, fallback) {
   const first = snapshot.log.find(row => row.kind === "message" && row.operator);
   const title = first?.text || snapshot.draft || fallback;
   return title.replace(/\s+/g, " ").trim().slice(0, 90);

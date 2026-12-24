@@ -9,7 +9,7 @@ from app.formulation.models.kubelka_munk import (
     _cached_ingredient_ks,
     _mixed_rgb,
 )
-from app.formulation.policy import round_dispensing_masses
+from app.formulation.policy import PreparedRecipePolicy
 
 DEMO_INVENTORY = [
     Ingredient("Natural resin", parse_hex("#EFE9DB"), 230, 1.45, 1),
@@ -275,12 +275,8 @@ def test_screening_never_ships_a_screen_only_candidate(monkeypatch: pytest.Monke
 
 
 def test_dispensing_rounding_spreads_leftover_units_across_materials() -> None:
-    masses = round_dispensing_masses(
-        np.array([0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5, 0.5]),
-        np.full(8, 10.0),
-        4.0,
-        1.0,
-    )
+    policy = PreparedRecipePolicy({}, frozenset(), (), {}, 0.0, 1.0)
+    masses = policy.round_masses(np.full(8, 0.5), np.full(8, 10.0), 4.0)
 
     # Largest-remainder apportionment gives one unit each to the four biggest
     # shortfalls; handing every leftover unit to a single material would
@@ -291,7 +287,8 @@ def test_dispensing_rounding_spreads_leftover_units_across_materials() -> None:
 
 def test_dispensing_rounding_stays_close_to_the_continuous_recipe() -> None:
     continuous = np.array([2.6, 2.6, 2.6, 1.6, 0.6])
-    masses = round_dispensing_masses(continuous, np.full(5, 10.0), 10.0, 1.0)
+    policy = PreparedRecipePolicy({}, frozenset(), (), {}, 0.0, 1.0)
+    masses = policy.round_masses(continuous, np.full(5, 10.0), 10.0)
 
     assert masses.sum() == pytest.approx(10.0)
     assert np.max(np.abs(masses - continuous)) <= 1.0

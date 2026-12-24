@@ -92,6 +92,30 @@ curl -X POST http://127.0.0.1:8000/api/target/validate \
   -d '{"source": "hex", "hex_color": "#EE4C3A"}'
 ```
 
+## Assistant chat
+
+`POST /api/lab/chat` answers a question about one target and measured reading:
+
+```json
+{"locale":"zh","target":[60,0,2],"measured":[57.2,0.8,4.1],"question":"如何排查偏黄？","history":[]}
+```
+
+It returns an `answer` string, plus `tools` when tools ran. FastAPI recomputes
+CIEDE2000 and signed differences before calling the selected model. If the model is
+unavailable the request fails with `503`; `/api/lab/compare` still works.
+
+| Optional field | Meaning |
+|---|---|
+| `history` | Up to three earlier turns, each a `question` and `answer` pair |
+| `system_prompt` | Role and response style, up to 800 characters |
+| `memory` | Unverified background, up to 800 characters |
+| `experience` | Matching confirmed trials, up to 1,200 characters |
+| `previous` | The prior measured Lab for the same target |
+| `action` | `compare_previous` or `plan_trial`. Omit it to let the model choose. |
+
+Each tool runs at most once per request, using only validated readings. Positive
+`reduction` means a smaller ΔE00, which does not establish acceptance.
+
 ## Shade records
 
 Create a job with its target and measurement conditions. Every reading in the

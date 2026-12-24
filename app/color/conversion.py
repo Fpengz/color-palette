@@ -85,7 +85,7 @@ def rgb_to_lab(rgb: np.ndarray) -> np.ndarray:
 
 
 def delta_e(rgb_a: np.ndarray, rgb_b: np.ndarray) -> float:
-    """CIE76 color difference; useful as an interpretable demo score."""
+    """CIE76 color difference."""
     return float(np.linalg.norm(rgb_to_lab(rgb_a) - rgb_to_lab(rgb_b)))
 
 

@@ -4,9 +4,14 @@ The assistant at `/` works with photos, Lab readings, emission spectra and digit
 recipe estimates. It does not read or change the shade records described in the
 [records guide](records-guide.md).
 
+Ask in chat, or drop a photo or spectrum CSV onto the message box. Chromix runs
+the matching tool inline and asks for missing inputs in the conversation. Try
+“Compare #D8503F and #D0362B”, “Mix 5 kg of #D8503F”, or “Compare Lab 60, 0, 2 vs
+57.2, 0.8, 4.1” followed by “Plan a trial”.
+
 Press **⌘ K** on Mac or **Ctrl K** elsewhere to search skills. Use the arrow
 keys and Enter to open a tool. In chat, Shift+Enter adds a line. You can
-paste a photo directly or drag an image or CSV onto the composer.
+also paste a photo directly.
 
 ## Conversation history
 
@@ -65,14 +70,25 @@ photo. Ingredient shares use the recorded masses. Missing measurements stay
 blank or are marked unavailable. Visual similarity cannot verify resin,
 process conditions or suitability of a recipe.
 
-## Agent and models
+## Multi-step requests
 
 Try “Extract a palette from this image, mix 5 kg of the second color and
 compare the predicted color with the target.” Attach the image now or when
 Chromix asks for it. Each step displays its status and results. Missing inputs
 pause the sequence. Failure and cancellation stop subsequent steps.
-The comparison uses unrounded Lab values from the solver. Swatch hex codes
-are rounded for display.
+
+Common requests run without inference. For other questions the selected model can
+request a sequence of tools. Numeric inputs always come from your request and
+workspace, never from the model. Mixes use the current inventory and batch size
+unless you specify a mass. After uploading a photo, select a swatch or use the most
+prevalent color by default.
+
+The agent receives palette values, a sampled spectrum with its first maximum, or
+recipe estimates including ingredient names and masses. Images go to FastAPI for
+extraction. The model does not receive image pixels. The comparison uses unrounded
+Lab values from the solver. Swatch hex codes are rounded for display.
+
+## Models
 
 Select the model at the bottom of the sidebar or open **Settings → Model settings**.
 Choose a provider and enter its model ID. Ollama lists installed models.
@@ -89,45 +105,50 @@ Cloud requests may be billed and include conversation context, notes,
 trial details, and attached tool results. Use only approved data. Extraction,
 formulation and numeric comparisons run locally.
 
+If chat is unavailable, the numerical reports still work.
+
 ### Default local setup
 
 Run Ollama on the same computer as FastAPI. Start it with
 `OLLAMA_NO_CLOUD=1 ollama serve` if it is not running. Check `ollama list`
 and run `ollama pull qwen3:8b` only if the model is missing (one-time download).
 
-Ask in chat or drop a photo or spectrum CSV into the composer. Chromix runs
-the selected tool inline and asks for missing inputs in the conversation.
-Try “Compare #D8503F and #D0362B”, “Mix 5 kg of #D8503F”, or
-“Compare Lab 60, 0, 2 vs 57.2, 0.8, 4.1” followed by “Plan a trial”.
-Common requests run without inference. For other questions the selected model can
-request a sequence of tools. The client takes numeric inputs from your request and workspace.
-Mixes use the current inventory and batch size unless you specify a mass.
-After uploading a photo, select a swatch or use the most prevalent color by
-default. The agent receives palette values, a sampled spectrum with its first
-maximum, or recipe estimates including ingredient names and masses. Images go
-to FastAPI for extraction. The model does not receive image pixels.
+### Prompt, saved notes and earlier turns
+
+The system prompt in **Settings** customizes role and response style within fixed
+measurement rules. The background in **Memory** provides unverified context, not
+evidence about a particular batch. Each holds up to 800 characters, persists in
+browser local storage for this origin and is sent with each question.
+
+The browser sends up to three earlier turns; choose 0–3 in **Settings**. Zero
+excludes earlier turns but still includes the saved background.
+
+Deleting a chat leaves saved notes and confirmed trials intact. **Clear notes and
+all trial memories** removes those shared records. Delete individual chats to remove
+any copies shown in their transcripts. Keep the app bound to localhost and avoid
+identifying customer data.
+
+## Light emission
 
 **Light emission** accepts a two-column CSV with increasing wavelengths in nm
 (380–780) and nonnegative relative intensities. The example is synthetic.
 The peak is the strongest sampled point. It is independent of the image palette.
 
-For measured comparisons, open **Lab comparison** and enter target and measured
-Lab values under identical measurement conditions.
-Ask a question or select a prompt. Changing the readings resets the recent turns sent to the model. The browser sends up to three prior
-turns (select 0–3 in AI settings). Zero excludes previous turns but still
-includes explicitly saved background. Optional `system_prompt` and `memory`
-fields accept 800 characters each. The former customizes role and response
-style within fixed measurement rules. The latter provides unverified context,
-not evidence about a particular batch. Both persist in browser local storage
-for this origin and are sent with each question. Deleting a chat leaves saved notes and confirmed trials
-intact. **Clear notes and all trial memories** removes those shared records.
-Delete individual chats to remove any copies shown in their transcripts. Keep the app bound to localhost and avoid identifying customer data.
+## Lab comparison
 
-`POST /api/lab/chat` accepts, for example:
+Open **Lab comparison** and enter target and measured Lab values under identical
+measurement conditions. Ask a question or select a prompt. FastAPI recomputes
+CIEDE2000 and signed differences before calling the selected model. Changing the
+readings resets the recent turns sent to the model.
 
-```json
-{"locale":"zh","target":[60,0,2],"measured":[57.2,0.8,4.1],"question":"如何排查偏黄？","history":[]}
-```
+To compare trials, pin the measured Lab, keep the same target and enter the
+next measured Lab. Ask “Did the color improve? Plan the next trial.” The agent
+can run both tools and show a comparison and a checkable trial plan. Editing the
+target or loading an example removes the baseline. The checklist and pinned
+baseline are saved with the conversation.
+
+Treat model suggestions as hypotheses for controlled trials. No recipe is applied
+automatically.
 
 ### Operator-confirmed trial memory
 
@@ -148,23 +169,8 @@ users of the same profile. Delete individual entries under **Confirmed
 experiences**. On a new reading the page surfaces up to two confirmed trials
 within a target ΔE76 of 3, nearest first and newest on ties. This is a search
 heuristic, not a pass threshold. Check the resin and process manually.
-Matching records accompany local model questions in the `experience` field.
+Matching records accompany local model questions.
 Cloud models receive them only when recall sharing is enabled in **Settings**.
 They do not change measurement math, trigger training or authorize dosing.
 
-To compare trials, pin the measured Lab, keep the same target and enter the
-next measured Lab. Ask “Did the color improve? Plan the next trial.” The agent
-can run both tools and show a comparison and a checkable trial plan. Editing the
-target or loading an example removes the baseline. The checklist and pinned
-baseline are saved with the conversation.
-
-Optional `previous` holds the prior measured Lab for the same target. Use
-`action` to explicitly select `compare_previous` or `plan_trial`, or omit it
-for model selection. Each tool runs at most once per request, using only
-validated readings. The response includes `tools` when tools ran. Positive
-`reduction` means a smaller ΔE00, which does not establish acceptance.
-
-It returns an `answer` string. Previous turns use `question` and `answer` pairs.
-FastAPI recomputes CIEDE2000 and signed differences before calling the selected model.
-If chat is unavailable (503), the numerical report still works. Treat model
-suggestions as hypotheses for controlled trials. No recipe is applied automatically.
+The [API examples](api.md#assistant-chat) show how to send these questions directly.

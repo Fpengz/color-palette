@@ -324,14 +324,3 @@ class PreparedRecipePolicy:
 def _decimal_places(value: float) -> int:
     exponent = Decimal(str(value)).as_tuple().exponent
     return max(0, -exponent)
-
-
-def round_dispensing_masses(
-    masses: np.ndarray,
-    available: np.ndarray,
-    batch_kg: float,
-    dispensing_unit_kg: float = DISPENSING_UNIT_KG,
-) -> np.ndarray:
-    """Compatibility seam for callers that only need dispensing arithmetic."""
-    policy = PreparedRecipePolicy({}, frozenset(), (), {}, 0.0, dispensing_unit_kg)
-    return policy.round_masses(masses, available, batch_kg)

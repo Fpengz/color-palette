@@ -49,7 +49,7 @@ FormulationResult: TypeAlias = dict | SpectralRecipeResult
 def formulate(request: FormulationRequest) -> FormulationResult:
     """Run the selected formulation implementation behind one dispatch seam.
 
-    The digital implementation remains the default for the demo. The spectral
+    The digital implementation remains the default. The spectral
     implementation is opt-in until measured calibration and held-out evidence
     are available.
     """

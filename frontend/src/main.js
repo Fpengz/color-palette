@@ -511,8 +511,6 @@ function applyTranslations() {
     const attribute = element.dataset.i18nAttribute;
     if (attribute) {
       element.setAttribute(attribute, value);
-    } else if (element.dataset.i18nHtml === "true") {
-      element.innerHTML = value;
     } else {
       element.textContent = value;
     }

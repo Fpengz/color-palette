@@ -7,7 +7,6 @@ from fastapi import APIRouter, HTTPException
 from app.api.errors import failure_detail
 from app.api.schemas.formulation import MixRequest
 from app.color import parse_hex
-from app.color.target import TargetSelection
 from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints
 from app.formulation.runtime import (
     FORMULATION_SLOTS,
@@ -41,7 +40,6 @@ async def mix(request: MixRequest) -> dict:
             correction_recipe=tuple(request.constraints.correction_recipe.items()),
             color_tolerance_delta_e=request.constraints.color_tolerance_delta_e,
         )
-        target_selection = TargetSelection(source=request.target_source, hex_color=request.target)
         result = await formulation_runtime.solve(
             DigitalFormulationRequest(
                 request.target,
@@ -52,7 +50,7 @@ async def mix(request: MixRequest) -> dict:
         )
         if not isinstance(result, dict):
             raise TypeError("The digital formulation returned an unexpected result")
-        result["input_provenance"]["target_source"] = target_selection.source
+        result["input_provenance"]["target_source"] = request.target_source
         result["constraints"] = request.constraints.model_dump()
         result["telemetry"] = {
             "outcome": "success",

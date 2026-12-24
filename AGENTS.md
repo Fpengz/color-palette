@@ -9,7 +9,7 @@ Chromix is a Python 3.12 FastAPI application with a browser frontend. Read
 
 - `app/main.py` assembles FastAPI, mounts static files, and serves the home and health endpoints.
 - `app/api/` contains routes, request schemas, dependencies, and HTTP error handling.
-- `app/color/` handles color conversions, color differences, image extraction, target selection, and spectral calculations.
+- `app/color/` handles color conversions, color differences, image extraction, and spectral calculations.
 - `app/formulation/` exposes `formulate()`. It contains digital recipe search, physical models, optimization, recipe policy, reachability explanations, and worker management.
 - `app/calibration/` contains measurement contracts, calibration records, K/S fitting, residual corrections, evaluation, and fallback policies.
 - `app/records/` stores shade jobs and samples in SQLite, reads reflectance text and calculates results. `app/__main__.py` is the `chromix` launcher.

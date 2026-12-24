@@ -54,7 +54,7 @@ SCREEN_MAXITER = 60
 # benchmark, 18 / 12 / 8 / 4 random starts scored 10.15 / 10.88 / 10.85 / 10.43,
 # so this problem is multimodal enough that budget and luck are hard to separate.
 SCREEN_CASCADE = ((0, 40), (4, 12))
-# Small palettes stay exhaustive; the five-material demo produces 31 sets.
+# Small palettes stay exhaustive; five materials produce 31 sets.
 EXHAUSTIVE_SET_LIMIT = 40
 
 

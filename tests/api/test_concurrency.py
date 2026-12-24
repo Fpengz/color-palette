@@ -13,7 +13,6 @@ from app.color.extraction import ImageAnalysisError
 from app.errors import CodedError
 from app.formulation import Ingredient, RecipeConstraints, optimize_recipe
 from app.formulation.runtime import (
-    FORMULATION_QUEUE_LIMIT,
     FORMULATION_SLOTS,
     formulation_runtime,
 )
@@ -32,7 +31,7 @@ REQUEST = {
 
 def test_formulation_concurrency_is_bounded() -> None:
     assert 1 <= FORMULATION_SLOTS <= 8
-    assert FORMULATION_QUEUE_LIMIT >= FORMULATION_SLOTS
+    assert formulation_runtime.queue_limit >= formulation_runtime.slots
 
 
 def test_saturated_queue_sheds_load_instead_of_piling_up(monkeypatch: pytest.MonkeyPatch) -> None:

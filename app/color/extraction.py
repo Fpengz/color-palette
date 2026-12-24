@@ -22,7 +22,7 @@ class ImageAnalysisError(CodedError):
 
 
 def _kmeans(pixels: np.ndarray, clusters: int, iterations: int = 24) -> tuple[np.ndarray, np.ndarray]:
-    """Small deterministic weighted-free k-means tailored for a browser demo."""
+    """Small deterministic, unweighted k-means for interactive use."""
     count = len(pixels)
     clusters = min(clusters, count)
     # Deterministic farthest-point seeds avoid losing a smaller but distinct color cluster.
@@ -165,7 +165,7 @@ def extract_palette(data: bytes, color_count: int = 5, roi: ROI | None = None) -
     if not data:
         raise ImageAnalysisError("The uploaded image is empty", code="empty_upload")
     if len(data) > MAX_UPLOAD_BYTES:
-        raise ImageAnalysisError("Image is larger than the 12 MB demo limit", code="upload_too_large")
+        raise ImageAnalysisError("Image is larger than the 12 MB limit", code="upload_too_large")
 
     image, metadata = _decode_image(data)
 

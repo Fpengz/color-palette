@@ -16,7 +16,6 @@ from starlette.concurrency import run_in_threadpool
 from app.formulation import FormulationRequest, FormulationResult, formulate
 
 FORMULATION_SLOTS = max(1, min(8, os.cpu_count() or 2))
-FORMULATION_QUEUE_LIMIT = FORMULATION_SLOTS * 8
 
 
 class FormulationBusy(RuntimeError):

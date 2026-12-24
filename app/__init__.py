@@ -1,1 +1,1 @@
-"""Chromix color formulation demo."""
+"""Chromix shade records and color tools."""

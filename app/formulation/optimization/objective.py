@@ -48,7 +48,7 @@ def _color_loss_and_gradient(
     rescored with CIEDE2000 on the dispensed doses, so the reported metric is
     unchanged. Searching on squared CIEDE2000 directly stalled SLSQP at
     single-material vertices (for example ΔE00 8.9 instead of 0.0 for the
-    default demo target), because its weighting terms are not smooth.
+    default target color), because its weighting terms are not smooth.
 
     The chain is fractions -> K/S -> reflectance -> XYZ -> Lab; every step is
     elementwise except the two 3x3 matrices, so the gradient is analytic.

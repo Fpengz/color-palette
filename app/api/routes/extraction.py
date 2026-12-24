@@ -26,7 +26,7 @@ async def _read_upload_with_limit(file: UploadFile) -> bytes:
             break
         total += len(chunk)
         if total > MAX_UPLOAD_BYTES:
-            raise ImageAnalysisError("Image is larger than the 12 MB demo limit", code="upload_too_large")
+            raise ImageAnalysisError("Image is larger than the 12 MB limit", code="upload_too_large")
         chunks.append(chunk)
     return b"".join(chunks)
 

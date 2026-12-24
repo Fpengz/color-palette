@@ -1,6 +1,6 @@
 """Measured-spectrum primitives for the calibrated formulation path.
 
-The browser demo still uses the RGB prototype in :mod:`app.formulation.digital`. This module
+The assistant uses the digital RGB model in :mod:`app.formulation.digital`. This module
 provides the explicit wavelength, measurement, K/S, and metamerism contracts
 needed before a measured model can be enabled in production.
 """

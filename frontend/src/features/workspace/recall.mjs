@@ -150,7 +150,7 @@ export function searchContext(chats, text, context = {}) {
   return results.sort((a, b) => b.score - a.score || b.updated - a.updated).slice(0, 3);
 }
 
-export function recallForModel(matches) {
+function recallForModel(matches) {
   return matches.map(({ title, items }) => ({
     title: title.slice(0, 90),
     evidence: items.map(({ type, colors, text, fileName, confirmed, prompt, digital }) => ({

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import asdict, dataclass, field
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 
 import numpy as np
@@ -63,9 +63,6 @@ class EvaluationReport:
     confidence_intervals: dict[str, tuple[float, float]]
     first_shot_sample_count: int = 0
     first_shot_pass_rate_by_tolerance: dict[str, float] = field(default_factory=dict)
-
-    def as_dict(self) -> dict:
-        return asdict(self)
 
 
 def split_by_time_lot_family(
