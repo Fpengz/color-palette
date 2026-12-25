@@ -13,4 +13,8 @@ class LabComparison(BaseModel):
     measured: LabReading
 
 
+class TrialRequest(LabComparison):
+    previous: LabReading | None = None
+
+
 HexColor = Annotated[str, Field(pattern=r"^#[0-9a-fA-F]{6}$")]

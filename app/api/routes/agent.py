@@ -3,8 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import time
-from collections.abc import AsyncIterator, Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator
 
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
@@ -12,22 +11,13 @@ from fastapi.responses import StreamingResponse
 from app.agent.loop import run_agent
 from app.agent.model_client import ModelUnavailable
 from app.agent.runs import runs
-from app.agent.service import ask_operator_assistant, summarize_trial
 from app.agent.toolbox import TOOLS, Session
+from app.agent.trial_notes import summarize_trial
 from app.api.dependencies import SelectedModel
-from app.api.schemas.agent import LabChatRequest, RunId, RunMessage, RunRequest, TrialNotes
+from app.api.schemas.agent import RunId, RunMessage, RunRequest, TrialNotes
 
 router = APIRouter()
 logger = logging.getLogger("chromix.agent")
-
-
-@contextmanager
-def _model_errors() -> Iterator[None]:
-    """Report an unavailable model by code only, never the provider's response."""
-    try:
-        yield
-    except ModelUnavailable as exc:
-        raise HTTPException(status_code=503, detail={"code": exc.code}) from exc
 
 
 @router.post("/api/agent/runs")
@@ -84,22 +74,8 @@ async def send_to_run(run_id: RunId, message: RunMessage) -> dict[str, bool]:
 
 @router.post("/api/lab/summary")
 async def trial_summary(request: TrialNotes, model: SelectedModel) -> dict[str, str]:
-    with _model_errors():
+    try:
         return {"draft": await summarize_trial(request.notes, request.locale, model)}
-
-
-@router.post("/api/lab/chat")
-async def lab_chat(request: LabChatRequest, model: SelectedModel) -> dict:
-    messages = []
-    for turn in request.history:
-        messages.append({"role": "user", "content": turn.question})
-        messages.append({"role": "assistant", "content": turn.answer})
-    messages.append({"role": "user", "content": request.question})
-    with _model_errors():
-        return await ask_operator_assistant(
-            request.target, request.measured, request.locale, messages,
-            system_prompt=request.system_prompt.strip(),
-            memory=request.memory.strip() + ("\nWorkspace: " + request.workspace if request.workspace else ""),
-            experience=request.experience.strip(),
-            previous=request.previous, action=request.action, model=model,
-        )
+    except ModelUnavailable as exc:
+        # Report a code only, never the provider's response.
+        raise HTTPException(status_code=503, detail={"code": exc.code}) from exc

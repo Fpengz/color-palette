@@ -249,62 +249,6 @@ class ModelClient:
         )
         yield Reply(text, calls, finish == "length")
 
-    async def complete(self, client: httpx.AsyncClient, payload: dict) -> dict:
-        body = {**payload, "model": self.model}
-        if not self.tools:
-            body.pop("tools", None)
-        if self.provider == "ollama":
-            if self.model.startswith("qwen3"):
-                body["think"] = False
-            response = await client.post(ENDPOINTS[self.provider], json=body)
-        else:
-            options = body.pop("options")
-            headers = {}
-            if self.provider not in LOCAL:
-                headers["Authorization"] = f"Bearer {self.key}"
-            limit = "max_completion_tokens" if self.provider == "openai" else "max_tokens"
-            body[limit] = options["num_predict"] + 1024
-            if self.provider.startswith("qwen"):
-                body["enable_thinking"] = False
-            if self.provider == "deepseek":
-                body["thinking"] = {"type": "disabled"}
-            response = await client.post(ENDPOINTS[self.provider], json=body, headers=headers)
-        if response.status_code in (401, 403):
-            raise ModelUnavailable("model_key")
-        if response.status_code in (400, 404, 422):
-            raise ModelUnavailable("model_config")
-        if response.status_code == 429:
-            raise ModelUnavailable("model_limit")
-        response.raise_for_status()
-        data = response.json()
-        if not isinstance(data, dict):
-            raise ModelUnavailable
-        if self.provider != "ollama":
-            choices = data.get("choices")
-            if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
-                raise ModelUnavailable
-            choice = choices[0]
-            if choice.get("finish_reason") not in ("stop", "tool_calls"):
-                raise ModelUnavailable
-            data = {"message": choice["message"]}
-        message = data.get("message")
-        if not isinstance(message, dict) or data.get("done_reason") == "length":
-            raise ModelUnavailable
-        calls = message.get("tool_calls") or []
-        if not isinstance(calls, list) or (calls and ("tools" not in body or len(calls) > len(body["tools"]))):
-            raise ModelUnavailable
-        for call in calls:
-            function = call["function"]
-            arguments = function.get("arguments", {})
-            if isinstance(arguments, str):
-                arguments = json.loads(arguments)
-            if not isinstance(arguments, dict):
-                raise ModelUnavailable
-            # Qwen sometimes echoes measurements. Discard all model arguments.
-            function["arguments"] = {}
-        message["tool_calls"] = calls
-        return data
-
 
 async def installed_models() -> list[str]:
     async with httpx.AsyncClient(trust_env=False, timeout=3) as client:

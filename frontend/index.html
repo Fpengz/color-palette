@@ -6,8 +6,8 @@
   <meta id="pageDescription" name="description" content="Palettes, spectra and color matching for plastics.">
   <title>Chromix — Color agent</title>
   <link rel="preload" href="/static/manrope.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/static/styles.css?v=8">
-  <link rel="stylesheet" href="/static/agent.css?v=10">
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="stylesheet" href="/static/agent.css">
 </head>
 <body>
   <nav id="rail">
@@ -48,9 +48,17 @@
       <div class="welcome">
         <svg id="wave" viewBox="0 0 600 150" aria-hidden="true"></svg>
         <h1 data-i18n="welcome"></h1>
+        <p data-i18n="welcomeHelp"></p>
       </div>
       <div id="chatLog" role="log" aria-labelledby="chatHeading"></div>
       <div id="chatStatus" role="status"></div>
+      <form id="shopAsk" hidden>
+        <label for="shopAnswer"></label>
+        <input id="shopAnswer" name="answer" maxlength="80" autocomplete="off">
+        <button type="submit" data-i18n="shopSave"></button>
+        <button type="button" id="shopSkip" data-i18n="shopSkip"></button>
+        <small data-i18n="shopAskNote"></small>
+      </form>
       <form id="labChat" aria-labelledby="chatHeading">
         <fieldset id="chatControls">
           <div id="attachments"></div>
@@ -66,17 +74,17 @@
         </fieldset>
       </form>
       <div class="starters">
-        <button data-open="viewer">
+        <button data-open="viewer" data-step="viewer">
           <span class="fan" aria-hidden="true"></span><i data-icon="arrow" aria-hidden="true"></i>
           <b data-i18n="extractSkill"></b><small data-i18n="viewerIntro"></small>
         </button>
-        <button data-open="compare">
+        <button data-open="compare" data-step="compare">
           <span class="discs" aria-hidden="true"></span><i data-icon="arrow" aria-hidden="true"></i>
           <b data-i18n="compareSkill"></b><small data-i18n="compareIntro"></small>
         </button>
-        <button data-open="emission">
+        <button data-open="formula" data-step="formula">
           <span class="plot" aria-hidden="true"></span><i data-icon="arrow" aria-hidden="true"></i>
-          <b data-i18n="lightSkill"></b><small data-i18n="emissionIntro"></small>
+          <b data-i18n="recipeSkill"></b><small data-i18n="formulaIntro"></small>
         </button>
       </div>
     </div>
@@ -136,7 +144,7 @@
     <div class="lab-assistant"><button data-open="models" data-i18n="models"></button><section id="chatSettings">
 
           <label for="systemPrompt" data-i18n="settingsPrompt"></label>
-          <textarea id="systemPrompt" rows="4" maxlength="800"></textarea>
+          <textarea id="systemPrompt" rows="3" maxlength="800" data-i18n="styleExample" data-i18n-attribute="placeholder"></textarea>
           <label for="chatDepth" data-i18n="settingsDepth"></label>
           <select id="chatDepth">
             <option value="0" data-i18n="settingsOff"></option>
@@ -150,12 +158,21 @@
           <p data-i18n="recallHelp"></p>
           <p data-i18n="settingsHelp"></p>
           <button type="button" id="saveSettings" data-i18n="settingsSave"></button>
-          <button type="button" id="defaultPrompt" data-i18n="settingsDefault"></button>
           </section></div>
   </dialog>
   <dialog id="memory" aria-labelledby="memoryTitle">
     <header><h2 id="memoryTitle" data-i18n="memory"></h2><button data-close data-i18n="closePanel" data-i18n-attribute="aria-label"><i data-icon="close" aria-hidden="true"></i></button></header>
-    <div class="lab-assistant"><p data-i18n="memoryHelp"></p><label for="chatMemory" data-i18n="settingsMemory"></label>
+    <div class="lab-assistant"><p data-i18n="memoryHelp"></p>
+          <fieldset id="shopSetup">
+            <legend data-i18n="shopTitle"></legend>
+            <label><span data-i18n="shop_resin"></span><input name="resin" maxlength="80" data-i18n="shopExample_resin" data-i18n-attribute="placeholder"></label>
+            <label><span data-i18n="shop_process"></span><input name="process" maxlength="80" data-i18n="shopExample_process" data-i18n-attribute="placeholder"></label>
+            <label><span data-i18n="shop_light"></span><input name="light" maxlength="80" data-i18n="shopExample_light" data-i18n-attribute="placeholder"></label>
+            <label><span data-i18n="shop_instrument"></span><input name="instrument" maxlength="80" data-i18n="shopExample_instrument" data-i18n-attribute="placeholder"></label>
+            <label><span data-i18n="shop_tolerance"></span><input name="tolerance" maxlength="80" data-i18n="shopExample_tolerance" data-i18n-attribute="placeholder"></label>
+            <label><span data-i18n="shop_products"></span><input name="products" maxlength="80" data-i18n="shopExample_products" data-i18n-attribute="placeholder"></label>
+          </fieldset>
+          <label for="chatMemory" data-i18n="settingsMemory"></label>
           <textarea id="chatMemory" rows="3" maxlength="800" data-i18n="memoryExample"
             data-i18n-attribute="placeholder"></textarea>
           <button id="saveMemory" data-i18n="settingsSave"></button><button type="button" id="forgetMemory" data-i18n="settingsForget"></button>
@@ -212,8 +229,8 @@
         </div>
         <div id="trialRecall" class="trial-memory" aria-live="polite"></div>
         <button type="button" data-i18n="chatWhy"></button>
-          <button type="button" data-action="plan_trial" data-i18n="chatHow"></button>
-          <button type="button" data-action="compare_previous" data-i18n="comparePin"></button>
+          <button type="button" data-step="trialStep" data-i18n="chatHow"></button>
+          <button type="button" data-step="progressStep" data-i18n="comparePin"></button>
           <button id="useLab" data-i18n="useLab" disabled></button></div>
   </dialog>
   <dialog id="viewer" aria-labelledby="viewerTitle">
@@ -305,6 +322,6 @@
       <button id="useLight" data-i18n="useLight" disabled></button></div>
   </dialog>
   <div id="settingsStatus" role="status"></div>
-  <script type="module" src="/static/app.js?v=10"></script>
+  <script type="module" src="/static/app.js"></script>
 </body>
 </html>

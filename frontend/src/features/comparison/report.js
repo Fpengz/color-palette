@@ -7,11 +7,12 @@ const labDirections = [
   ["b", "labBlue", "labYellow"],
 ];
 
-export function renderLabReport({ delta_e_00: distance, delta_lab: errors }) {
+export function renderLabReport({ delta_e_00: distance, delta_lab: errors, visibility }) {
   const format = value => value !== 0 && Math.abs(value) < 0.005
     ? value.toExponential(1) : value.toFixed(2);
   $("#labScore").textContent = format(distance);
-  $("#labMessage").textContent = t(errors.every(v => v === 0) ? "labSame" : "labDiff");
+  $("#labMessage").textContent = errors.every(v => v === 0) ? t("labSame")
+    : [visibility && t("visibility_" + visibility), t("labDiff")].filter(Boolean).join(". ");
   labDirections.forEach(([axis, negative, positive], index) => {
     const value = errors[index];
     const row = document.createElement("div");

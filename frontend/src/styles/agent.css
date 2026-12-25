@@ -59,7 +59,7 @@ main { display:flex; flex-direction:column; height:100dvh; min-width:0; flex:1; 
 .stage { width:min(790px,91%); margin:auto; padding:20px 0 62px; }
 .welcome { text-align:center; }
 #wave { width:min(458px,95%); overflow:visible; }
-h1 { font-size:clamp(30px,3.1vw,43px); font-weight:700; letter-spacing:-.05em; margin:10px 0 34px; line-height:1.17; text-wrap:balance; }
+h1 { font-size:clamp(30px,3.1vw,43px); font-weight:700; letter-spacing:-.05em; margin:10px 0 12px; line-height:1.17; text-wrap:balance; }
 #labChat {
   position:relative; padding:18px 19px 16px; border:1px solid #dcdce8; border-radius:22px;
   box-shadow:0 8px 32px #3d307112,0 2px 6px #31226009; background:white;
@@ -161,7 +161,7 @@ dialog .lab-assistant { padding:20px; margin:0; }
 .inline-result img,.inline-result div>svg { display:block; width:100%; max-height:185px; object-fit:contain; border-radius:9px; background:var(--paper); margin:10px 0; }
 .inline-colors { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }
 #chatLog .inline-colors>* { flex:1; min-width:78px; background:var(--paper); border:0; border-radius:9px; padding:0 0 6px; text-align:center; font-size:12px; overflow:hidden; }
-.inline-colors i { display:block; height:54px; margin-bottom:6px; }
+.inline-colors i { display:block; height:54px; margin-bottom:6px; border-radius:9px 9px 0 0; box-shadow:inset 0 0 0 1px #0000001a; }
 .inline-colors button:hover { outline:2px solid #747583; }
 #attachments { display:flex; flex-wrap:wrap; gap:5px; }
 #models { width:min(480px,94vw); }
@@ -341,3 +341,17 @@ dialog .lab-assistant { padding:20px; margin:0; }
 .product-ingredient span:last-child { text-align:right; }
 .products .product-grid>small { color:var(--muted); }
 .photo-warning { display: block; margin-top: 6px; color: #8a5a00; line-height: 1.45; }
+.welcome p { margin:0 auto 28px; max-width:52ch; line-height:1.6; color:var(--muted); }
+
+/* Shop setup */
+#shopAsk { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:0 0 10px; padding:12px 14px; border-radius:14px; background:#f6f5ff; font-size:14px; }
+#shopAsk label { font-weight:650; flex-basis:100%; }
+#shopAsk input { flex:1; min-width:160px; font:inherit; font-size:16px; padding:8px 11px; border:1px solid #ccccda; border-radius:9px; background:white; }
+#shopAsk button { padding:9px 13px; border-radius:9px; font-weight:600; border:1px solid var(--line); background:white; }
+#shopAsk button[type=submit] { background:var(--accent); border-color:var(--accent); color:white; }
+#shopAsk small { flex-basis:100%; color:var(--muted); font-size:12px; line-height:1.5; }
+#shopSetup { border:0; padding:0; margin:14px 0 18px; display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:12px; }
+#shopSetup legend { font-weight:700; padding:0; margin-bottom:10px; }
+#shopSetup label { display:flex; flex-direction:column; gap:5px; font-size:13px; font-weight:600; }
+#shopSetup input { width:100%; font:inherit; font-weight:400; font-size:15px; padding:9px 11px; border:1px solid #ccccda; border-radius:9px; }
+#chatLog .inline-result>button { margin-top:12px; font-weight:600; color:#5637cc; }

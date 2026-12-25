@@ -37,6 +37,8 @@ def used_inputs(name: str, data: dict) -> dict:
         return {"target": data["target"]["hex"], "batch_kg": data["batch_kg"]}
     if name == "compare_colors":
         return {key: data[key] for key in ("target", "measured", "colors")}
+    if name == "remember_shop":
+        return data
     return {}
 
 

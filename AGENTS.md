@@ -3,17 +3,18 @@
 ## Project Structure & Module Organization
 
 Chromix is a Python 3.12 FastAPI application with a browser frontend. Read
-`docs/system-improvement-roadmap.md` for the first release scope before adding features.
+`docs/principles.md` and the first release scope in `docs/system-improvement-roadmap.md`
+before adding features.
 
 ### Backend
 
 - `app/main.py` assembles FastAPI, mounts static files, and serves the home and health endpoints.
 - `app/api/` contains routes, request schemas, dependencies, and HTTP error handling.
-- `app/color/` handles color conversions, color differences, image extraction, and spectral calculations.
+- `app/color/` handles color conversions, color differences, image extraction, and spectral calculations. `guidance.py` holds the fixed expert advice: how visible a difference is and what to try next.
 - `app/formulation/` exposes `formulate()`. It contains digital recipe search, physical models, optimization, recipe policy, reachability explanations, and worker management.
 - `app/calibration/` contains measurement contracts, calibration records, K/S fitting, residual corrections, evaluation, and fallback policies.
-- `app/records/` stores shade jobs and samples in SQLite, reads reflectance text and calculates results. `app/__main__.py` is the `chromix` launcher and its `--check`.
-- `app/agent/` runs the assistant. `loop.py` streams model turns and tool calls, `toolbox.py` holds the tools, `grounding.py` ties every number to the operator, workspace or a tool result, `amounts.py` reads doses and machine settings in English and Chinese text for it, and `model_client.py` handles providers. Score changes to prompts, tools or models with `evals/`. `app/vision.py` handles local image descriptors and optional captions.
+- `app/records/` stores shade jobs and samples in SQLite, keeps a daily copy, reads reflectance text and calculates results. `app/__main__.py` is the `chromix` launcher and its `--check`.
+- `app/agent/` runs the assistant. `prompt.py` holds its rules, `loop.py` streams model turns and tool calls, `toolbox.py` holds the tools, `grounding.py` ties every number to the operator, workspace or a tool result, `amounts.py` reads doses and machine settings in English and Chinese text for it, `trial_notes.py` drafts trial notes, and `model_client.py` handles providers. Score changes to prompts, tools or models with `evals/`. `app/vision.py` handles local image descriptors and optional captions.
 - `app/logs.py` writes the local log. Log codes, counts and timings, never questions, answers, recipes or keys.
 - `app/native/` contains the optional Rust accelerator.
 - `example/` holds sample images and materials. `docs/` holds user guides, the roadmap, decisions and protocols.

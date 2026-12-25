@@ -46,7 +46,7 @@ export async function sendToRun(id, text) {
 
 const steps = {
   mix_recipe: "formula", compare_colors: "compare", check_recipe: "compare",
-  compare_previous: "progressStep", plan_trial: "trialStep",
+  compare_previous: "progressStep", plan_trial: "trialStep", remember_shop: "shopStep",
 };
 const shown = { palette: "viewer", spectrum: "emission", notes: "memory" };
 
@@ -58,10 +58,10 @@ export function stepFor({ name, arguments: input }) {
 // Describe the open work. Shade records are never part of it.
 export function runWorkspace({
   viewer, fileName, caption, readings, digital, baseline, emission, formula,
-  inventory, batch, notes, trials, pastChats,
+  inventory, batch, shop, notes, trials, pastChats,
 }) {
   const workspace = {
-    inventory, digital_readings: !!digital, notes: (notes || "").slice(0, 800),
+    inventory, digital_readings: !!digital, shop: shop || {}, notes: (notes || "").slice(0, 800),
     trials: (trials || "").slice(0, 1200), past_chats: pastChats || "",
   };
   if (batch > 0) workspace.batch_kg = batch;

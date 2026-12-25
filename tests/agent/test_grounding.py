@@ -195,3 +195,14 @@ def test_the_operators_wording_decides_which_value_is_the_target(text, expected)
 
 def test_colors_use_the_same_order():
     assert target_first("How different do #D8503F and #D0362B look?", "#D0362B", "#D8503F") is False
+
+
+def test_a_ratio_may_restate_two_known_masses_in_the_same_sentence():
+    evidence = Evidence()
+    evidence.add_text("把批次从 5 公斤改成 10 公斤", operator=True)
+    assert evidence.supports("批次从 5 公斤改成 10 公斤，用量翻倍。")
+    assert evidence.supports("From 5 kg to 10 kg, every amount doubles.")
+    # Without both masses beside it, or with one nobody gave, it is still a dose.
+    assert not evidence.supports("Double the black.")
+    assert not evidence.supports("From 5 kg to 10 kg, use three quarters of the black.")
+    assert not evidence.supports("Going from 5 kg to 15 kg, add 300% more black.")

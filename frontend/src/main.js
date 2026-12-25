@@ -1,7 +1,9 @@
 import { createCards } from "./features/workspace/cards.js";
 import { renderArtwork } from "./components/artwork.js";
 import { renderMarkdown } from "./components/markdown.mjs";
-import { preferences, settingsStatus, initializeSettings, displaySettings } from "./features/assistant/settings.js";
+import {
+  preferences, settingsStatus, initializeSettings, displaySettings, saveShopFact,
+} from "./features/assistant/settings.js";
 import { $ } from "./components/dom.js";
 import { t, currentLocale, translations, setLocale, fillTemplate } from "./i18n/index.js";
 import { toolPost, responseError } from "./api/client.js";
@@ -11,13 +13,17 @@ import { initializeViewer, currentFile, currentExtraction, showPalette, loadView
 import { materials, addMaterial, defaults, mixPayload } from "./features/formulation/materials.js";
 import { lastResult, clearResult, renderResult } from "./features/formulation/results.js";
 import { renderLabReport } from "./features/comparison/report.js";
-import { drawSpectrum, spectrumContext } from "./features/spectrum/plot.js";
+import "./features/spectrum/panel.js";
+import { spectrumContext } from "./features/spectrum/plot.js";
 import { encode, product, productEvidence, productRequest, renderProducts, version } from "./features/workspace/products.mjs";
 import { mayShare, pastChats, recallIntent, references } from "./features/workspace/recall.mjs";
+import { editChat } from "./features/workspace/edit-chat.js";
 import { renderSources } from "./features/workspace/sources.mjs";
 import { historyController } from "./storage/conversations.mjs";
+import { hideMobile, narrow, toggleRail } from "./components/sidebar.js";
 import { renderHistory, mountIcons, renderRecipe, renderContext, setupSearch, updateStep } from "./components/components.mjs";
 import { modelSettings } from "./features/assistant/models.mjs";
+import * as shopQuestion from "./features/assistant/shop-question.js";
 import { isExplicit, parseRequest, planSteps, swatchIndex } from "./features/assistant/intent.mjs";
 import { spectrum } from "./features/spectrum/spectrum.mjs";
 import { trialMemory } from "./features/trials/trial-memory.mjs";
@@ -39,8 +45,8 @@ let conversations;
 let historyReady;
 let labReport;
 
-function showLabReport({ delta_e_00, delta_lab }) {
-  labReport = { delta_e_00, delta_lab };
+function showLabReport({ delta_e_00, delta_lab, visibility }) {
+  labReport = { delta_e_00, delta_lab, visibility };
   renderLabReport(labReport);
 }
 
@@ -98,15 +104,19 @@ let baseline = null;
 
 function renderBaseline() {
   renderAttachments();
-  document.querySelectorAll("#useLab, #compare [data-action], #compare [data-i18n=chatWhy]").forEach(button => {
+  document.querySelectorAll("#useLab, #compare [data-step], #compare [data-i18n=chatWhy]").forEach(button => {
     button.disabled = !chatReadings || !!chatRequest;
   });
+  // The next step is for the current readings, so older results lose the button.
+  for (const button of document.querySelectorAll("#chatLog .next-step")) {
+    button.hidden = !!chatRequest || records.get(button.parentElement).readings !== chatReadings;
+  }
   trials.busy(!!chatRequest);
   $("#pinSample").disabled = !chatReadings || !!chatRequest;
   $("#pinSample").textContent = t(baseline ? "unpinSample" : "pinSample");
   $("#pinStatus").textContent = baseline
     ? fillTemplate(t("pinnedSample"), { lab: baseline.join(", ") }) : t("pinHelp");
-  $('[data-action="compare_previous"]').disabled = !baseline || !chatReadings || !!chatRequest;
+  $("#compare [data-step=progressStep]").disabled = !baseline || !chatReadings || !!chatRequest;
 }
 
 $("#pinSample").onclick = () => {
@@ -160,6 +170,7 @@ function resetChat() {
   awaitingInput = null;
   askedTurn = null;
   queue = [];
+  shopQuestion.reset();
   chatRequest?.abort();
   chatRequest = null;
   renderBaseline();
@@ -193,11 +204,10 @@ function updateReply(entry, text) {
 }
 
 $("#chatReset").onclick = () => switchConversation(null);
-document.querySelectorAll("#compare [data-action], #compare [data-i18n=chatWhy]").forEach(button => {
+document.querySelectorAll("#compare [data-step], #compare [data-i18n=chatWhy]").forEach(button => {
   button.onclick = () => {
     $("#compare").close();
-    question.value = button.textContent;
-    submitQuestion(button.dataset.action);
+    submitAs(button.textContent, button.dataset.step);
   };
 });
 
@@ -293,11 +303,15 @@ async function sendDuringRun(text, file) {
 
 function sendQueued() {
   const next = queue.shift();
-  if (!next) return;
+  if (next) submitAs(next.text, null, next.file);
+}
+
+// Send a prepared message without losing what the operator is typing.
+function submitAs(text, step, file) {
   const draft = question.value;
-  question.value = next.text;
+  question.value = text;
   // Reads the message before its first await, so the draft can go straight back.
-  submitQuestion(null, next.file);
+  submitQuestion(step, file);
   question.value = draft;
 }
 
@@ -305,13 +319,14 @@ function errorText({ code }) {
   return translations[currentLocale]["error_" + code] || t("chatFail");
 }
 
-async function submitQuestion(action, file) {
+async function submitQuestion(step, file) {
   const text = question.value.trim();
   if (!text && !file) return;
   if (chatRequest) return sendDuringRun(text, file);
   if (text && !file) conversations.changed(true);
   const pending = appendChat(t("chatUser"), [text, file?.name].filter(Boolean).join("\n"));
   question.value = "";
+  shopQuestion.hide();
   const controller = new AbortController();
   chatRequest = controller;
   renderBaseline();
@@ -331,8 +346,11 @@ async function submitQuestion(action, file) {
   };
   showStatus(controller, t("chatWait"));
   try {
-    await answerQuestion(text, action, file, controller);
-    if (chatRequest === controller) $("#chatStatus").textContent = "";
+    await answerQuestion(text, step, file, controller);
+    if (chatRequest === controller) {
+      $("#chatStatus").textContent = "";
+      if (!awaitingInput && !askedTurn && !queue.length) shopQuestion.ask();
+    }
   } catch (error) {
     if (controller.signal.aborted) return;
     if (!controller.keep) pending.remove();
@@ -354,7 +372,7 @@ async function submitQuestion(action, file) {
   }
 }
 
-async function answerQuestion(text, action, file, controller) {
+async function answerQuestion(text, step, file, controller) {
   const { signal } = controller;
   const request = parseRequest(text);
   request.index = swatchIndex(text);
@@ -364,7 +382,7 @@ async function answerQuestion(text, action, file, controller) {
     controller.keep = true;
     return runInline(sequence, request, file, signal, offset);
   };
-  if (action) return run([action === "compare_previous" ? "progressStep" : "trialStep"]);
+  if (step) return run([step]);
   // An answer to the assistant's question only makes sense to the assistant.
   if (askedTurn && !file) return askAgent(text, [], controller);
 
@@ -457,7 +475,7 @@ function openWorkspace(matches, allowed, caption) {
     viewer: attached.viewer, fileName: file?.name, caption,
     readings: chatReadings, digital: trials.snapshot().current?.digital, baseline,
     emission: attached.emission, formula: attached.formula,
-    inventory, batch: Number($("#batchMass").value), notes: preferences.memory,
+    inventory, batch: Number($("#batchMass").value), shop: preferences.shop, notes: preferences.memory,
     trials: allowed ? trials.context() : "", pastChats: allowed ? pastChats(matches) : "",
   });
 }
@@ -581,9 +599,25 @@ async function showResult({ name, data }, signal) {
       else if (data.item === "spectrum") await inlineSpectrum(null, {}, signal);
       else showNotes();
       break;
+    case "remember_shop":
+      showShopFact(data);
+      break;
     default:
       showTools({ [name]: data });
   }
+}
+
+function showShopFact({ item, value }) {
+  const before = preferences.shop[item] || "";
+  if (!saveShopFact(item, value)) return appendChat("Chromix", t("settingsError"));
+  const card = resultCard("shopSaved", t("shop_" + item) + " · " + value);
+  const undo = document.createElement("button");
+  undo.textContent = t("shopUndo");
+  undo.onclick = () => {
+    if (saveShopFact(item, before)) card.remove();
+    conversations.changed(true);
+  };
+  card.append(undo);
 }
 
 function updateLab() {
@@ -663,6 +697,7 @@ $("#labClear").onclick = () => {
 
 function applyTranslations() {
   displaySettings();
+  shopQuestion.translate();
   if (labReport) {
     $("#labAdvice").replaceChildren();
     showLabReport(labReport);
@@ -720,13 +755,6 @@ if (document.readyState === "loading") {
   initializeLanguageControls();
 }
 
-function hideMobile() {
-  if (narrow.matches) {
-    document.body.classList.remove("toggle");
-    $("main").inert = false;
-  }
-}
-
 function openPanel(id) {
   hideMobile();
   const dialog = document.getElementById(id);
@@ -748,28 +776,13 @@ document.querySelectorAll("[data-open]").forEach(button => {
   button.onclick = () => {
     if (button.closest(".starters") && !question.value.trim()) {
       question.value = button.querySelector("b").textContent;
-      submitQuestion();
+      submitQuestion(button.dataset.step);
     } else openPanel(button.dataset.open);
   };
 });
 document.querySelectorAll("[data-close]").forEach(button => {
   button.onclick = () => button.closest("dialog").close();
 });
-const narrow = matchMedia("(max-width: 760px)");
-function toggleRail() {
-  const toggled = document.body.classList.toggle("toggle");
-  $("main").inert = narrow.matches && toggled;
-  ($("#expand").offsetWidth ? $("#expand") : $("#collapse")).focus();
-}
-$("#scrim").onclick = $("#collapse").onclick = $("#expand").onclick = toggleRail;
-narrow.addEventListener("change", () => {
-  document.body.classList.remove("toggle");
-  $("main").inert = false;
-});
-if (!/Mac|iPhone|iPad/.test(navigator.platform)) {
-  $("#skillKey").textContent = "Ctrl K";
-  $("#newKey").textContent = "⇧ Ctrl O";
-}
 document.addEventListener("keydown", async event => {
   if (event.isComposing || event.keyCode === 229 || $("dialog[open]")) return;
   if (event.key === "Escape" && narrow.matches && document.body.classList.contains("toggle")) toggleRail();
@@ -864,30 +877,6 @@ $("#useMix").onclick = () => attach("formula", {
   delta: lastResult.delta_e, metric: lastResult.delta_e_metric,
   estimate_kg: lastResult.recipe.filter(row => row.mass_kg).map(row => [row.name, row.mass_kg]),
 });
-$("#samples").oninput = () => {
-  const result = spectrum($("#samples").value);
-  const panel = $("#spectrum");
-  $("#useLight").disabled = !result;
-  panel.textContent = result ? "" : t("badCsv");
-  if (!result) return;
-  drawSpectrum(panel, result);
-};
-
-$("#sampleLight").onclick = () => {
-  $("#samples").value = Array.from({ length: 81 }, (_, i) => {
-    const nm = 380 + i * 5;
-    const y = Math.exp(-(((nm - 450) / 16) ** 2)) + 0.65 * Math.exp(-(((nm - 565) / 75) ** 2));
-    return nm + ", " + y.toFixed(4);
-  }).join("\n");
-  $("#samples").oninput();
-};
-$("#csv").onchange = async event => {
-  const file = event.target.files[0];
-  if (!file) return;
-  $("#samples").value = file.size <= 64000 ? await file.text().catch(() => "") : "";
-  $("#samples").oninput();
-  event.target.value = "";
-};
 $("#useLight").onclick = () => {
   chatSpectrum = $("#samples").value;
   const { points, peak, wavelength } = spectrum($("#samples").value);
@@ -947,7 +936,8 @@ function showReadings({ target, measured, ...result }, digital, hex, unchanged =
     if (!chatRequest?.agent) chatHistory = [];
   }
   const format = values => values.map(n => +n.toFixed(3)).join(", ");
-  const card = resultCard("compare", "ΔE00 " + $("#labScore").textContent + "\n" +
+  const seen = result.visibility ? " · " + t("visibility_" + result.visibility) : "";
+  const card = resultCard("compare", "ΔE00 " + $("#labScore").textContent + seen + "\n" +
     t("labTarget") + " · " + format(target) + "\n" + t("labMeasured") + " · " + format(measured));
   records.get(card).readings = chatReadings;
   if (digital) {
@@ -955,6 +945,13 @@ function showReadings({ target, measured, ...result }, digital, hex, unchanged =
     if (hex) renderColors(card, [[hex[0], t("target")], [hex[1], t("labMeasured")]]);
   }
   for (const row of $("#labAdvice").children) card.append("\n", row.firstChild.textContent, " · ", row.lastChild.textContent);
+  if (!digital && result.delta_e_00 > 0) {
+    const next = document.createElement("button");
+    next.textContent = t("tryNext");
+    next.className = "next-step";
+    next.onclick = () => submitAs(t("tryNext"), "trialStep");
+    card.append(next);
+  }
 }
 
 async function inlineMix({ hex, kg, invalidMass, invalidHex, index }, signal, fromPalette) {
@@ -1113,14 +1110,11 @@ async function performStep(step, request, file, signal, completed) {
     }
     case "progressStep":
     case "trialStep": {
-      const progress = step === "progressStep";
-      const reply = await toolPost("/api/lab/chat", {
-        ...(request.simulation || chatReadings), previous: request.simulation ? null : baseline, locale: currentLocale,
-        action: progress ? "compare_previous" : "plan_trial",
-        question: t(progress ? "comparePin" : "chatHow"),
+      const { plan, progress } = await toolPost("/api/lab/trial", {
+        ...(request.simulation || chatReadings), previous: request.simulation ? null : baseline,
       }, signal, "runFailed");
-      if (!progress) appendChat("Chromix", reply.answer);
-      showTools(reply.tools);
+      showTools(step === "trialStep" ? { plan_trial: plan }
+        : { compare_previous: progress || { status: "missing_previous" } });
       return;
     }
     case "memory":
@@ -1344,34 +1338,6 @@ async function switchConversation(id) {
   if (!narrow.matches) question.focus({ preventScroll: true });
 }
 
-function editConversation(entry) {
-  const dialog = $("#manageChat");
-  const form = $("#editChat");
-  const confirm = $("#confirmDelete");
-  const name = $("#chatName");
-  const deleting = value => {
-    form.hidden = value;
-    confirm.hidden = !value;
-    if (dialog.open) (value ? $("#cancelDelete") : name).focus();
-  };
-  deleting(false);
-  name.value = entry.title;
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (!name.value.trim()) return name.focus();
-    await conversations.rename(entry.id, name.value.trim());
-    dialog.close();
-  };
-  $("#deleteChat").onclick = () => deleting(true);
-  $("#cancelDelete").onclick = () => deleting(false);
-  $("#eraseChat").onclick = async () => {
-    await conversations.remove(entry.id);
-    dialog.close();
-  };
-  dialog.showModal();
-  name.select();
-}
-
 function initializeConversations() {
   conversations = historyController({
     snapshot: snapshotConversation, restore: restoreConversation, stop: stopConversation,
@@ -1394,7 +1360,8 @@ function initializeConversations() {
         if (!entry) node.textContent = t("missingSource");
         else if (link) link.textContent = entry.title;
       }
-      renderHistory($("#chatList"), entries, active, switchConversation, editConversation, t);
+      renderHistory($("#chatList"), entries, active, switchConversation,
+        entry => editChat(entry, conversations), t);
       $("#chatHeading").textContent = entries.find(entry => entry.id === active)?.title || t("agentName");
     },
   });

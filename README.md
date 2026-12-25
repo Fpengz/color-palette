@@ -32,14 +32,16 @@ read the [operations guide](docs/operations.md) before daily use.
 - Enter Lab readings or import reflectance from 400 to 700 nm.
 - Show the average reading, ΔE against the target, the spread between readings and missing information.
 - Lock a round when the colorist finalizes it. Rejected rounds stay in the history.
-- Export a job to CSV and download a database backup.
+- Export a job to CSV and download a database backup. Chromix also keeps a daily copy.
 
 The [records guide (中文)](docs/records-guide.md) covers daily use, spectrum formats, backup and restore.
 
 **Color assistant** (`/`)
 
-Extract palettes from photos, compare Lab readings, plot emission spectra and
-estimate digital mixes in chat. See the [assistant guide](docs/assistant.md).
+Guides people who know plastics but not color. Pick a target from a photo, check a sample
+against it, get a starting recipe and plan the next small trial, all in chat. Every dose it
+states comes from the operator or a calculation. See the [assistant guide](docs/assistant.md)
+and the [principles](docs/principles.md) behind it.
 
 ## What it does not do
 
@@ -54,7 +56,7 @@ final decision on every recipe.
 | Data | Location |
 |---|---|
 | Shade records | `Chromix/chromix.db` in your home folder. Set `CHROMIX_DATA` to use another folder. |
-| Assistant chats, images and notes | This browser profile |
+| Assistant chats, images, shop setup and notes | This browser profile |
 | Visual search weights | `~/.cache/chromix/`, downloaded on first use |
 
 Shade records are never sent to the assistant or a model provider. If you choose a
@@ -66,9 +68,9 @@ The server accepts requests addressed to this computer only.
 ## Documentation
 
 - [Records guide (中文)](docs/records-guide.md)
-- [Assistant guide](docs/assistant.md)
+- [Assistant guide](docs/assistant.md) and [product principles](docs/principles.md)
 - [Setup, checks, logs and updates](docs/operations.md)
-- [API examples](docs/api.md)
+- [API guide](docs/api.md)
 - [Roadmap and first release](docs/system-improvement-roadmap.md)
 - [Formulation engine](docs/formulation-engine.md)
 - [Calibration protocol](docs/physical-calibration-protocol.md) and [evaluation protocol](docs/evaluation-protocol.md)

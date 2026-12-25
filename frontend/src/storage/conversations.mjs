@@ -1,5 +1,9 @@
 import { rankProducts } from "../features/workspace/products.mjs";
 import { indexConversation, sameReading, searchContext } from "../features/workspace/recall.mjs";
+
+// Raise this when indexConversation returns something different, so saved indexes are rebuilt.
+const RECALL_VERSION = 1;
+
 export function openConversations() {
   return new Promise((resolve, reject) => {
     const request = indexedDB.open("chromix-conversations", 1);
@@ -23,10 +27,14 @@ export function openConversations() {
         vectors: id => transact(["preferences"], "readonly", store => store("preferences").get("visual:" + id)),
         indexImages: (id, vectors) => transact(["preferences"], "readwrite", store =>
           store("preferences").put(vectors, "visual:" + id)),
+        recall: id => transact(["preferences"], "readonly", store => store("preferences").get("recall:" + id)),
+        indexText: (id, updated, entries) => transact(["preferences"], "readwrite", store =>
+          store("preferences").put({ version: RECALL_VERSION, updated, entries }, "recall:" + id)),
         active: () => transact(["preferences"], "readonly", store => store("preferences").get("active")),
         select: id => transact(["preferences"], "readwrite", store => store("preferences").put(id, "active")),
         load: id => transact(["sessions"], "readonly", store => store("sessions").get(id)),
-        save: (entry, data) => transact(["index", "sessions", "preferences"], "readwrite", store => {
+        save: (entry, data, entries) => transact(["index", "sessions", "preferences"], "readwrite", store => {
+          store("preferences").put({ version: RECALL_VERSION, updated: entry.updated, entries }, "recall:" + entry.id);
           store("index").put(entry, entry.id);
           store("sessions").put(data, entry.id);
           store("preferences").put(entry.id, "active");
@@ -34,6 +42,7 @@ export function openConversations() {
         rename: entry => transact(["index"], "readwrite", store => store("index").put(entry, entry.id)),
         remove: id => transact(["index", "sessions", "preferences"], "readwrite", store => {
           store("preferences").delete("visual:" + id);
+          store("preferences").delete("recall:" + id);
           store("index").delete(id);
           store("sessions").delete(id);
         }),
@@ -58,6 +67,7 @@ export function historyController({ snapshot, restore, takeDrafts, stop, render,
   let switching = false;
   let dirty = false;
   let timer;
+  let kept = false;
   const draftPanels = new Map();
 
   function refresh() {
@@ -80,9 +90,15 @@ export function historyController({ snapshot, restore, takeDrafts, stop, render,
       hasImage: data.log.some(event => event.file),
     };
     index.set(active, entry);
-    cache.set(active, indexConversation(data));
+    const entries = indexConversation(data);
+    cache.set(active, entries);
     refresh();
-    const persist = db?.save(entry, data);
+    const persist = db?.save(entry, data, entries);
+    // Ask once for storage the browser will not clear by itself when the disk fills up.
+    if (!kept) {
+      kept = true;
+      globalThis.navigator?.storage?.persist?.().catch(() => {});
+    }
     const keep = () => {
       if (index.get(entry.id) !== entry) return;
       temporary.set(entry.id, structuredClone(data));
@@ -128,12 +144,21 @@ export function historyController({ snapshot, restore, takeDrafts, stop, render,
     if (index.has(id)) return temporary.get(id) || db?.load(id);
   }
 
-  // Older chats are indexed on first use. Cache text and color values only.
+  // Search needs only text and color values, so read those instead of the whole chat with its photos.
   async function evidence(id, trials) {
     if (!cache.has(id)) {
-      const data = await load(id);
-      if (!data || !index.has(id)) return [];
-      if (!cache.has(id)) cache.set(id, indexConversation(data));
+      const saved = temporary.has(id) ? undefined : await db?.recall(id);
+      const { updated } = index.get(id) || {};
+      if (saved?.version === RECALL_VERSION && saved.updated === updated) {
+        if (!cache.has(id)) cache.set(id, saved.entries);
+      } else {
+        const data = await load(id);
+        if (!data || !index.has(id)) return [];
+        if (!cache.has(id)) {
+          cache.set(id, indexConversation(data));
+          await db?.indexText(id, updated, cache.get(id)).catch(() => {});
+        }
+      }
     }
     // Legacy trials lack chat IDs. Only link an unambiguous measurement pair.
     if (trials.some(row => !row.conversationId) && cache.size !== index.size) {

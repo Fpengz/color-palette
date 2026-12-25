@@ -57,3 +57,13 @@ belong to the same sample.
 
 The colorist's named decision to accept or reject a sample. It locks the sample
 and its job's target, tolerance and conditions. In Chinese: 定稿.
+
+## Shop setup
+
+What a shop usually works with: resin, process, light, color meter, tolerance and
+products. It guides advice and is never evidence about one batch. In Chinese: 车间信息.
+
+## Trial plan
+
+The checklist for one small trial. It names one first correction and changes one factor.
+In Chinese: 小样验证清单.

@@ -1,4 +1,4 @@
-# API examples
+# API guide
 
 Interactive documentation for every endpoint is at <http://127.0.0.1:8000/docs>.
 
@@ -16,6 +16,9 @@ curl -X POST http://127.0.0.1:8000/api/extract \
   -F "colors=5" \
   -F "roi_x=120" -F "roi_y=80" -F "roi_width=640" -F "roi_height=640"
 ```
+
+`capture_quality.warnings` lists reasons not to trust the photo: `clipped_pixels`,
+`neutral_background_dominant` or `transparent_pixels`.
 
 Submit a target and inventory to the digital formulation engine. The
 `target_source` value records how the target was selected; it does not imply
@@ -40,8 +43,8 @@ curl -X POST http://127.0.0.1:8000/api/mix \
   }'
 ```
 
-Every `/api/mix` response carries a `target_reachability` block. When the
-target cannot be matched it names the causes, each as a stable `code` plus
+`alternatives` lists other recipes of similar quality when there are any. Every response also
+carries a `target_reachability` block. When the target cannot be matched it names the causes, each as a stable `code` plus
 `params` for localization and an English `message`:
 
 ```json
@@ -78,6 +81,9 @@ failure in its own language:
 }
 ```
 
+A busy or slow engine returns `503` with the code `formulation_busy` or
+`formulation_timeout`. `GET /api/health` shows its queue under `formulation`.
+
 `attribution` re-solves the same target under progressively fewer restrictions,
 so it separates a color the materials simply cannot make from one blocked only
 by stock levels, shop-floor constraints, or the dispensing scale. Constraint
@@ -111,7 +117,8 @@ curl -X POST http://127.0.0.1:8000/api/target/validate \
       {"name": "Resin", "color": "#EFE9DB", "available_kg": 230},
       {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10}
     ],
-    "batch_kg": 5
+    "batch_kg": 5,
+    "shop": {"resin": "PP", "tolerance": "ΔE00 1.0"}
   }
 }
 ```
@@ -137,30 +144,36 @@ server process, so do not start several workers.
 For a follow-up, send earlier turns in `history` with their `question`, `answer` and
 the `facts` returned by `done`.
 
-## Lab chat
+## Compare readings and plan a trial
 
-`POST /api/lab/chat` answers a question about one target and measured reading:
+These need no model. `POST /api/lab/compare` returns CIEDE2000, the signed differences and
+how visible they are (`hidden`, `close`, `clear` or `different`):
 
 ```json
-{"locale":"zh","target":[60,0,2],"measured":[57.2,0.8,4.1],"question":"如何排查偏黄？","history":[]}
+{"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}
 ```
 
-It returns an `answer` string, plus `tools` when tools ran and `withheld` when
-sentences were left out, as in an assistant run. FastAPI recomputes
-CIEDE2000 and signed differences before calling the selected model. If the model is
-unavailable the request fails with `503`; `/api/lab/compare` still works.
+```json
+{"delta_e_00": 3.306, "visibility": "clear", "delta_lab": [-2.8, 0.8, 2.1]}
+```
 
-| Optional field | Meaning |
-|---|---|
-| `history` | Up to three earlier turns, each a `question` and `answer` pair |
-| `system_prompt` | Role and response style, up to 800 characters |
-| `memory` | Unverified background, up to 800 characters |
-| `experience` | Matching confirmed trials, up to 1,200 characters |
-| `previous` | The prior measured Lab for the same target |
-| `action` | `compare_previous` or `plan_trial`. Omit it to let the model choose. |
+`POST /api/lab/from-hex` takes a list of two hex colors and also returns their Lab values.
 
-Each tool runs at most once per request, using only validated readings. Positive
-`reduction` means a smaller ΔE00, which does not establish acceptance.
+`POST /api/lab/trial` takes the same readings, plus an optional `previous` reading of the
+last sample. Each step is a code that the interface translates:
+
+```json
+{
+  "plan": {
+    "steps": ["verify_conditions", "repeat_readings", "correct_darker", "vary_one_factor", "compare_again"],
+    "directions": ["increase L*", "decrease a*", "decrease b*"]
+  },
+  "progress": {"before": 5.828, "after": 3.306, "reduction": 2.522}
+}
+```
+
+`progress` is `null` without a previous reading. A positive `reduction` means the sample moved
+closer. It does not mean the sample is acceptable.
 
 ## Shade records
 

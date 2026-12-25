@@ -22,7 +22,7 @@ def test_records_page_is_served() -> None:
     page = client.get("/records")
 
     assert page.status_code == 200
-    assert "/static/records.js?v=1" in page.text
+    assert "/static/records.js" in page.text
     assert client.get("/static/records.js").status_code == 200
     assert client.get("/static/records.css").status_code == 200
 
@@ -32,7 +32,7 @@ def test_home_exposes_chinese_demo_locale() -> None:
 
     assert 'data-locale="zh"' in page
     assert 'href="?lang=zh"' in page
-    assert '/static/app.js?v=10' in page
+    assert '/static/app.js"' in page
     assert "中文" in page
     assert "pageDescription" in page
 
@@ -318,7 +318,7 @@ def test_lab_comparison_reference_and_signed_errors() -> None:
     assert response.json()["delta_e_00"] == pytest.approx(2.0425, abs=0.0001)
     assert response.json()["delta_lab"] == pytest.approx([0, -2.6772, -2.9734])
     same = client.post("/api/lab/compare", json={"target": target, "measured": target})
-    assert same.json() == {"delta_e_00": 0, "delta_lab": [0, 0, 0]}
+    assert same.json() == {"delta_e_00": 0, "visibility": "hidden", "delta_lab": [0, 0, 0]}
 
 
 @pytest.mark.parametrize("invalid", [

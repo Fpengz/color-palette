@@ -131,3 +131,30 @@ test("visual search indexes legacy photos once and deletes vectors with their so
   await reload.remove(id);
   assert.equal(await (await openConversations()).vectors(id), undefined);
 });
+
+test("search after a reload reads the saved text index, not the chats", async () => {
+  globalThis.indexedDB = new IDBFactory();
+  const first = page();
+  await first.init();
+  first.state.data = session("Teal crate for the harbor");
+  first.state.data.log.push({ kind: "card", key: "formula", text: "5 kg", colors: [["#0C5A5C", "Target"]] });
+  await first.changed(true);
+  const id = first.state.active;
+  // Replace the stored chat, so a result can only come from the index saved beside it.
+  await new Promise(done => {
+    const open = indexedDB.open("chromix-conversations", 1);
+    open.onsuccess = () => {
+      const tx = open.result.transaction("sessions", "readwrite");
+      tx.objectStore("sessions").put(session("Something else"), id);
+      tx.oncomplete = () => { open.result.close(); done(); };
+    };
+  });
+  const reload = page();
+  await reload.init();
+  await reload.select(null);
+  const [match] = await reload.search("find the harbor recipe");
+  assert.equal(match.id, id);
+  await reload.remove(id);
+  const db = await openConversations();
+  assert.equal(await db.recall(id), undefined);
+});

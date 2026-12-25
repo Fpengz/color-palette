@@ -12,6 +12,21 @@ from app.api.schemas.formulation import IngredientInput
 from app.api.schemas.lab import HexColor, LabComparison, LabReading
 
 ShortText = Annotated[str, Field(max_length=200)]
+ShopFact = Literal["products", "resin", "process", "instrument", "light", "tolerance"]
+ShopText = Annotated[str, Field(max_length=80)]
+
+
+class Shop(BaseModel):
+    """What the shop usually works with. The operator fills it in once and can change it."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    products: ShopText = ""
+    resin: ShopText = ""
+    process: ShopText = ""
+    instrument: ShopText = ""
+    light: ShopText = ""
+    tolerance: ShopText = ""
 
 
 class Swatch(BaseModel):
@@ -63,6 +78,7 @@ class Workspace(BaseModel):
     recipe: LastRecipe | None = None
     inventory: list[IngredientInput] = Field(default_factory=list, max_length=12)
     batch_kg: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    shop: Shop = Field(default_factory=Shop)
     notes: str = Field(default="", max_length=800)
     trials: str = Field(default="", max_length=1200)
     past_chats: str = Field(default="", max_length=3000)
@@ -70,7 +86,7 @@ class Workspace(BaseModel):
     def for_model(self, *, past_chats: bool = True) -> str:
         """Describe the workspace, with only a count for the material inventory."""
         view = self.model_dump(
-            include={"readings", "digital_readings", "baseline", "spectrum", "recipe", "notes", "trials", "past_chats"},
+            include={"readings", "digital_readings", "baseline", "spectrum", "recipe", "shop", "notes", "trials", "past_chats"},
             exclude={"recipe": {"comparison_lab"}}, exclude_defaults=True,
         )
         if not past_chats:
@@ -91,7 +107,7 @@ class Workspace(BaseModel):
     def add_to(self, evidence: Evidence) -> None:
         used = self.recipe.ingredients if self.recipe else []
         evidence.add_materials(item.name for item in (*self.inventory, *used))
-        for text in (self.notes, self.trials):
+        for text in (*self.shop.model_dump().values(), self.notes, self.trials):
             evidence.add_text(text)
         _add_past_chats(self.past_chats, evidence)
         if self.palette:

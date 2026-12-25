@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from app.color.difference import delta_e_2000
+from app.color.difference import delta_e_2000, visibility
 
 HEX_RE = re.compile(r"^#?([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")
 
@@ -103,8 +103,10 @@ def compare_lab(target: tuple[float, ...], measured: tuple[float, ...]) -> dict:
     """Keep signed component errors separate from perceptual distance."""
     reference = np.asarray(target)
     sample = np.asarray(measured)
+    difference = float(delta_e_2000(reference, sample))
     return {
-        "delta_e_00": float(delta_e_2000(reference, sample)),
+        "delta_e_00": difference,
+        "visibility": visibility(difference),
         "delta_lab": (sample - reference).tolist(),
     }
 

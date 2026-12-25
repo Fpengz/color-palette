@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import re
 from collections.abc import Iterable
+from itertools import pairwise
 
 from app.agent.amounts import (
     HEX, MARKER, NUMBER, READING, UNITS, Amount, Topic, amounts, clean, color_as_dose, masses, numbers, plain, topic_of,
@@ -178,7 +179,10 @@ class Evidence:
             return False
         # Units may be in the heading of a table, so an unexplained number in a row counts as a dose.
         found = amounts(text, topic or ("dose" if row else None))
-        return all(any(_shortens(amount.written, value) for value in known)
+        # "From 5 kg to 10 kg, so everything doubles" states only the ratio of its own two masses.
+        said = masses(text)
+        ratios = [100 * after / before for before, after in pairwise(said) if before]
+        return all(any(_shortens(amount.written, value) for value in [*known, *(ratios if amount.unit == "%" else ())])
                    for amount in found if (known := self._known(amount, row)) is not None)
 
     def _known(self, amount: Amount, row: bool) -> list[float] | None:

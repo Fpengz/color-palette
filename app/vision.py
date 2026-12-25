@@ -16,7 +16,7 @@ import numpy as np
 from PIL import Image
 
 from app.color.extraction import ImageAnalysisError, _decode_image
-from app.agent.model_client import ModelClient, ModelUnavailable
+from app.agent.model_client import ENDPOINTS, ModelUnavailable
 
 VERSION = "mobilenetv2-12-pool-v1"
 WEIGHTS = Path.home() / ".cache/chromix/mobilenetv2-12.onnx"
@@ -98,22 +98,23 @@ async def product_caption(preview: str, model: str, locale: str) -> str:
     )
     try:
         async with asyncio.timeout(90), httpx.AsyncClient(trust_env=False, timeout=89) as client:
-            engine = ModelClient(provider="ollama", model=model, tools=False)
             info = await client.post("http://127.0.0.1:11434/api/show", json={"model": model})
             info.raise_for_status()
             meta = info.json()
             if meta.get("remote_host") or "vision" not in meta.get("capabilities", []):
                 return ""
-            result = await engine.complete(client, {
-                "messages": [{"role": "user", "content": prompt, "images": [preview]}],
+            response = await client.post(ENDPOINTS["ollama"], json={
+                "model": model, "messages": [{"role": "user", "content": prompt, "images": [preview]}],
                 "format": {
                     "type": "object",
                     "properties": {"label": {"type": "string", "maxLength": 100}},
                     "required": ["label"],
                 },
                 "stream": False, "options": {"num_predict": 512, "temperature": 0},
+                **({"think": False} if model.startswith("qwen3") else {}),
             })
-            text = json.loads(result["message"]["content"])["label"]
+            response.raise_for_status()
+            text = json.loads(response.json()["message"]["content"])["label"]
             return text.strip()[:220] if isinstance(text, str) else ""
-    except (httpx.HTTPError, TimeoutError, ModelUnavailable, ValueError, KeyError, TypeError, AttributeError):
+    except (httpx.HTTPError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         return ""

@@ -16,10 +16,11 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent.amounts import HEX, NUMBER, clean
 from app.agent.grounding import Evidence, grounded, masses, numbers
-from app.agent.workspace import Dose, LastRecipe, Workspace
+from app.agent.workspace import Dose, LastRecipe, ShopFact, Workspace
 from app.api.schemas.formulation import MixRequest
 from app.api.schemas.lab import LabComparison
 from app.color import compare_lab, hex_readings, parse_hex
+from app.color.guidance import STEPS, VISIBILITY, progress, shifts, trial_plan
 from app.errors import CodedError
 from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints
 from app.formulation.policy import DISPENSING_UNIT_KG
@@ -29,12 +30,6 @@ _ASKS_NEXT = re.compile(
     r"\bwhat(?:'s| is| should| do| can| would)?\b[^.?!]{0,30}\b(?:next|try|change|adjust)\b|\bnext (?:step|trial|sample|move)"
     r"|\bhow (?:should|do|can) (?:we|i) (?:adjust|correct|fix|change)|下一|接下来|下步|怎么(?:调|改|试)|如何(?:调|改)", re.IGNORECASE)
 KILOGRAMS = {"kg": 1.0, "g": 0.001, "lb": 0.45359237, "tonne": 1000.0, "jin": 0.5}
-AXES = [("darker", "lighter"), ("greener", "redder"), ("bluer", "yellower")]
-CORRECTIONS = {
-    "darker": "increase L*", "lighter": "decrease L*",
-    "greener": "increase a*", "redder": "decrease a*",
-    "bluer": "increase b*", "yellower": "decrease b*",
-}
 
 
 class ToolError(Exception):
@@ -98,6 +93,11 @@ class CompareInput(NoInput):
 
 class ShowInput(NoInput):
     item: Literal["palette", "spectrum", "notes"]
+
+
+class ShopInput(NoInput):
+    item: ShopFact = Field(description="What the fact is about")
+    value: str = Field(min_length=1, max_length=80, description="The operator's own words, such as 'PP and ABS'")
 
 
 class AskInput(NoInput):
@@ -321,8 +321,10 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
             **({"target": first, "sample": second} if colors else {}),
             "target_lab": [round(v, 3) for v in readings.target], "sample_lab": [round(v, 3) for v in readings.measured],
             "delta_e_00": round(result["delta_e_00"], 3),
+            "how_visible": VISIBILITY[result["visibility"]],
             "sample_minus_target": [round(v, 3) for v in result["delta_lab"]],
-            "direction": f"{second} is {shift} than {first}" if shift else "No difference", "source": "screen colors" if digital else "measured readings",
+            "direction": f"{second} is {shift} than {first}" if shift else "No difference",
+            "source": "screen colors" if digital else "measured readings",
             **({} if digital else session.next_step()),
         },
         data={**readings.model_dump(), **result, "digital": digital, "colors": colors},
@@ -344,26 +346,6 @@ async def check_recipe(args: NoInput, session: Session) -> ToolResult:
     )
 
 
-def shifts(delta_lab: list[float]) -> list[str]:
-    return [pair[value > 0] for value, pair in zip(delta_lab, AXES, strict=True) if value != 0]
-
-
-def progress(readings: LabComparison, previous: tuple[float, ...] | None) -> dict:
-    if previous is None:
-        return {"status": "missing_previous"}
-    before = compare_lab(readings.target, previous)["delta_e_00"]
-    after = compare_lab(readings.target, readings.measured)["delta_e_00"]
-    return {"before": before, "after": after, "reduction": before - after}
-
-
-def trial_plan(readings: LabComparison) -> dict:
-    observed = shifts(compare_lab(readings.target, readings.measured)["delta_lab"])
-    steps = ["verify_conditions", "repeat_readings"]
-    if observed:
-        steps += ["vary_one_factor", "compare_again"]
-    return {"steps": steps, "directions": [CORRECTIONS[shift] for shift in observed]}
-
-
 def _readings(session: Session) -> LabComparison:
     if session.workspace.readings is None:
         raise ToolError(_NO_READINGS)
@@ -371,18 +353,38 @@ def _readings(session: Session) -> LabComparison:
 
 
 async def compare_previous(args: NoInput, session: Session) -> ToolResult:
-    result = progress(_readings(session), session.workspace.baseline)
-    if "status" in result:
+    readings, baseline = _readings(session), session.workspace.baseline
+    if baseline is None:
         raise ToolError(
             "No earlier sample is pinned for this target. Tell the operator to pin one before changing the readings.",
             "missing_previous",
         )
+    result = progress(readings.target, readings.measured, baseline)
     return ToolResult(summary={**{key: round(value, 3) for key, value in result.items()}, **session.next_step()}, data=result)
 
 
 async def plan_trial(args: NoInput, session: Session) -> ToolResult:
-    result = trial_plan(_readings(session))
-    return ToolResult(summary=result, data=result)
+    readings = _readings(session)
+    result = trial_plan(readings.target, readings.measured)
+    return ToolResult(
+        summary={
+            "steps": [STEPS[step] for step in result["steps"]], "directions": result["directions"],
+            "note": "The operator sees this checklist. Name only the first correction, without an amount.",
+        },
+        data=result,
+    )
+
+
+async def remember_shop(args: ShopInput, session: Session) -> ToolResult:
+    """Keep one lasting fact, in the operator's own words. The browser stores it and offers to undo."""
+    def bare(text: str) -> str:
+        return re.sub(r"[\s\W]+", "", text).casefold()
+
+    value = args.value.strip()
+    if not bare(value) or bare(value) not in bare(" ".join(session.request)):
+        raise ToolError("The operator did not say that. Copy their exact words, or do not save anything.")
+    setattr(session.workspace.shop, args.item, value)
+    return ToolResult(summary={"saved": {args.item: value}}, data={"item": args.item, "value": value})
 
 
 async def show(args: ShowInput, session: Session) -> ToolResult:
@@ -434,6 +436,9 @@ TOOLS = {
         "Call it whenever the operator asks what to try, change or do next.", NoInput, plan_trial),
     "show": Tool(
         "Display the photo palette, the light spectrum, or the saved notes and trials.", ShowInput, show),
+    "remember_shop": Tool(
+        "Save a lasting fact about the shop, such as the resin it always runs. "
+        "Call it only when the operator says what they usually or always use.", ShopInput, remember_shop),
     "ask_user": Tool(
         "Ask for one missing input and stop. Use it when a photo, spectrum, reading, color or amount is missing "
         "or unclear.", AskInput, ask_user),

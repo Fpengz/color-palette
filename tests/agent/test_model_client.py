@@ -1,86 +1,66 @@
+"""Provider requests, credentials and errors."""
+
+import asyncio
+import json
+
 import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from app.agent.model_client import ENDPOINTS, LOCAL, ModelClient
+from app.agent.model_client import ENDPOINTS, LOCAL, ModelClient, ModelUnavailable, Reply
+from app.agent.toolbox import SPECS
 from app.main import app
 
 client = TestClient(app)
-question = {
-    "locale": "en", "question": "Did it improve? Plan the next trial.",
-    "target": [70, 0, 0], "measured": [69, 1, 2], "previous": [60, 1, 2],
-}
 
 
 def headers(provider: str) -> dict:
-    return {
-        "X-Chromix-Provider": provider,
-        "X-Chromix-Model": "test/model:1",
-        "X-Chromix-Key": "test-token",
-    }
+    return {"X-Chromix-Provider": provider, "X-Chromix-Model": "test/model:1", "X-Chromix-Key": "test-token"}
 
 
-def reply(url, message):
-    response = {"choices": [{"finish_reason": "stop", "message": message}]}
-    return httpx.Response(200, request=httpx.Request("POST", url), json=response)
+def ask(provider, handle, **options):
+    async def collect():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handle)) as http:
+            model = ModelClient(provider, "test/model:1", "test-token", **options)
+            return [item async for item in model.stream(http, [{"role": "user", "content": "Plan"}], SPECS)]
+    return asyncio.run(collect())
 
 
 @pytest.mark.parametrize("provider", ENDPOINTS)
-def test_model_routing_and_ordered_calls(monkeypatch, provider):
-    async def post(self, url, json, headers=None):
-        assert url == ENDPOINTS[provider]
-        assert json["model"] == "test/model:1"
-        assert "test-token" not in str(json)
-        assert "test-token" not in repr(ModelClient(provider, "model", "test-token"))
-        if provider in LOCAL:
-            assert not headers
-        else:
-            assert headers == {"Authorization": "Bearer test-token"}
-        message = {"tool_calls": [
-            {"function": {"name": name, "arguments": '{"batch_kg":999}'}}
-            for name in ["compare_previous", "plan_trial"]
-        ]}
+def test_each_provider_gets_its_own_request_and_returns_the_same_reply(provider):
+    def handle(request):
+        body = json.loads(request.content)
+        assert str(request.url) == ENDPOINTS[provider]
+        assert body["model"] == "test/model:1" and body["tools"]
+        assert "test-token" not in str(body)
+        assert request.headers.get("authorization") == (None if provider in LOCAL else "Bearer test-token")
         if provider == "ollama":
-            return httpx.Response(200, request=httpx.Request("POST", url), json={"message": message})
-        assert "options" not in json and "think" not in json
-        return reply(url, message)
+            call = {"function": {"name": "plan_trial", "arguments": {}}}
+            return httpx.Response(200, text=json.dumps({"message": {"tool_calls": [call]}, "done": True}))
+        assert "options" not in body and "think" not in body
+        call = {"index": 0, "id": "a", "function": {"name": "plan_trial", "arguments": "{}"}}
+        choice = {"delta": {"tool_calls": [call]}, "finish_reason": "tool_calls"}
+        return httpx.Response(200, text=f"data: {json.dumps({'choices': [choice]})}\n\ndata: [DONE]\n\n")
 
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/lab/chat", json=question, headers=headers(provider))
-    assert list(response.json()["tools"]) == ["compare_previous", "plan_trial"]
-
-
-@pytest.mark.parametrize("calls", [["plan_trial", "plan_trial"], ["plan_trial", "unknown"]])
-def test_reject_entire_invalid_sequence(monkeypatch, calls):
-    async def post(self, url, **kwargs):
-        return reply(url, {"tool_calls": [{"function": {"name": name}} for name in calls]})
-
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/lab/chat", json=question, headers=headers("openai"))
-    assert response.status_code == 503
+    reply = ask(provider, handle)[-1]
+    assert isinstance(reply, Reply)
+    assert [(call.name, call.arguments) for call in reply.calls] == [("plan_trial", {})]
+    assert "test-token" not in repr(ModelClient(provider, "model", "test-token"))
 
 
-def test_shared_model_for_lab_and_trial_summaries(monkeypatch):
-    async def post(self, url, json, headers):
-        assert url == ENDPOINTS["openrouter"]
-        assert "tools" not in json
-        assert json["model"] == "test/model:1"
-        return reply(url, {"content": "Test result"})
+def test_tools_can_be_turned_off():
+    def handle(request):
+        assert "tools" not in json.loads(request.content)
+        return httpx.Response(200, text=json.dumps({"message": {"content": "Hello"}, "done": True}))
 
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    config = {**headers("openrouter"), "X-Chromix-Tools": "off"}
-    notes = {"locale": "en", "notes": ["Changed the resin"]}
-    assert client.post("/api/lab/chat", json=question, headers=config).json()["answer"] == "Test result"
-    assert client.post("/api/lab/summary", json=notes, headers=config).json()["draft"] == "Test result"
+    assert ask("ollama", handle, tools=False)[-1].text == "Hello"
 
 
-def test_provider_errors_do_not_disclose_credentials(monkeypatch):
-    async def post(self, url, **kwargs):
-        return httpx.Response(401, text="invalid test-token", request=httpx.Request("POST", url))
-
-    monkeypatch.setattr(httpx.AsyncClient, "post", post)
-    response = client.post("/api/lab/chat", json=question, headers=headers("deepseek"))
-    assert response.json() == {"detail": {"code": "model_key"}}
+def test_provider_errors_do_not_disclose_credentials():
+    with pytest.raises(ModelUnavailable) as error:
+        ask("deepseek", lambda request: httpx.Response(401, text="invalid test-token"))
+    assert error.value.code == "model_key"
+    assert "test-token" not in str(error.value)
 
 
 @pytest.mark.parametrize("config", [
@@ -89,6 +69,6 @@ def test_provider_errors_do_not_disclose_credentials(monkeypatch):
     {**headers("qwen"), "X-Chromix-Model": ""},
 ])
 def test_invalid_provider_configuration_is_rejected(config):
-    response = client.post("/api/lab/chat", json=question, headers=config)
+    response = client.post("/api/lab/summary", json={"locale": "en", "notes": ["PP"]}, headers=config)
     assert response.status_code == 400
     assert "test-token" not in response.text

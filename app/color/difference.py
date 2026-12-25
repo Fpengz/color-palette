@@ -5,6 +5,15 @@ import math
 import numpy as np
 
 
+# Upper CIEDE2000 limit of each band. These are rules of thumb, never a tolerance.
+_VISIBILITY = ((1.0, "hidden"), (2.0, "close"), (10.0, "clear"))
+
+
+def visibility(delta_e_00: float) -> str:
+    """Name how easily an eye sees this difference."""
+    return next((name for limit, name in _VISIBILITY if delta_e_00 < limit), "different")
+
+
 def delta_e_2000(lab_a: np.ndarray, lab_b: np.ndarray) -> float:
     """Calculate CIEDE2000 for two CIE Lab colors."""
     first = np.asarray(lab_a, dtype=float)

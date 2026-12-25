@@ -302,3 +302,32 @@ def test_a_color_comparison_names_the_darker_color(arguments):
     _, requests = run("How different do #D8503F and #D0362B look?", [calls(("compare_colors", arguments)), says("Done.")])
     told = json.loads(requests[1]["messages"][-1]["content"])
     assert told["direction"] == "#D0362B is darker, redder, yellower than #D8503F"
+
+
+def test_a_lasting_shop_fact_is_kept_in_the_operators_words():
+    events, requests = run("We always run PP and ABS here.", [
+        calls(("remember_shop", {"item": "resin", "value": "PP and ABS"})), says("Saved."),
+    ])
+    assert events[1]["data"] == {"item": "resin", "value": "PP and ABS"}
+
+
+@pytest.mark.parametrize("value", ["PC", "  ", "PP and nylon"])
+def test_a_shop_fact_nobody_said_is_refused(value):
+    events, _ = run("We always run PP and ABS here.", [
+        calls(("remember_shop", {"item": "resin", "value": value})), says("Which resin do you run?"),
+    ])
+    assert kinds(events)[1] == "tool_error"
+
+
+def test_shop_setup_reaches_the_model_only_when_filled_in():
+    _, requests = run("Hello", [says("Hi")], workspace={"shop": {"resin": "PP"}})
+    sent = json.loads(requests[0]["messages"][1]["content"].split(": ", 1)[1])
+    assert sent["shop"] == {"resin": "PP"}
+    _, requests = run("Hello", [says("Hi")])
+    assert "shop" not in json.loads(requests[0]["messages"][1]["content"].split(": ", 1)[1])
+
+
+def test_plan_gives_the_model_a_first_correction_in_words():
+    _, requests = run("What next?", [calls(("plan_trial", {})), says("Use a little less black.")],
+                      workspace={"readings": {"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}})
+    assert "too dark" in requests[1]["messages"][-1]["content"]
