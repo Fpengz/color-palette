@@ -319,6 +319,15 @@ def test_a_shop_fact_nobody_said_is_refused(value):
     assert kinds(events)[1] == "tool_error"
 
 
+@pytest.mark.parametrize("question,value,kept", [
+    ("The sample came out darker, what happened?", "PP", False),
+    ("我们一直用 PP、ABS，灯箱是 D65", "PP，ABS", True), ("我们一直用PP做周转箱", "PP", True), ("看色用D65灯箱", "D65 灯箱", True),
+])
+def test_a_shop_fact_must_be_whole_words(question, value, kept):
+    events, _ = run(question, [calls(("remember_shop", {"item": "resin", "value": value})), says("Noted.")])
+    assert (kinds(events)[1] == "tool_done") is kept
+
+
 def test_shop_setup_reaches_the_model_only_when_filled_in():
     _, requests = run("Hello", [says("Hi")], workspace={"shop": {"resin": "PP"}})
     sent = json.loads(requests[0]["messages"][1]["content"].split(": ", 1)[1])

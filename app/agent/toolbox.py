@@ -377,11 +377,12 @@ async def plan_trial(args: NoInput, session: Session) -> ToolResult:
 
 async def remember_shop(args: ShopInput, session: Session) -> ToolResult:
     """Keep one lasting fact, in the operator's own words. The browser stores it and offers to undo."""
-    def bare(text: str) -> str:
-        return re.sub(r"[\s\W]+", "", text).casefold()
+    def words(text: str) -> str:
+        # Whole words, so "PP" is not found in "happened". Each Chinese character counts as one.
+        return " " + " ".join(re.findall(r"[^\W\u2e80-\uffff]+|(?=\w)[\u2e80-\uffff]", text.casefold())) + " "
 
     value = args.value.strip()
-    if not bare(value) or bare(value) not in bare(" ".join(session.request)):
+    if not words(value).strip() or not any(words(value) in words(text) for text in session.request):
         raise ToolError("The operator did not say that. Copy their exact words, or do not save anything.")
     setattr(session.workspace.shop, args.item, value)
     return ToolResult(summary={"saved": {args.item: value}}, data={"item": args.item, "value": value})
