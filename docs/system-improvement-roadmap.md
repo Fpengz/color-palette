@@ -10,7 +10,7 @@ in one factory. The colorist makes every final recipe decision.
 | Area | State |
 |---|---|
 | Shade records | First release, described below |
-| Color assistant and digital recipe estimates | Working, uncalibrated. See [formulation engine](formulation-engine.md). |
+| Color assistant and digital recipe estimates | Working, uncalibrated. Follows the [product principles](principles.md). See [formulation engine](formulation-engine.md). |
 | Spectral K/S, residual correction, evaluation and fallback code | Written and tested with synthetic data only |
 | Physical calibration | Not started. It needs factory measurements. |
 
@@ -26,7 +26,7 @@ In scope:
 3. Lab entry and reflectance import, with every reading kept;
 4. color difference, reading spread, illuminant A comparison and missing-field checks;
 5. finalizing by a named colorist, which locks the round;
-6. CSV export and database backup; and
+6. CSV export, database backup and a daily copy; and
 7. Chinese and English interfaces that work offline.
 
 Out of scope: recipe prediction, correction advice, accounts and permissions, instrument
