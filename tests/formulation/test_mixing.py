@@ -1,3 +1,4 @@
+from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -195,6 +196,43 @@ FULL_PALETTE = [
 ]
 
 
+# Name, color, stock in kg, price per kg, strength.
+PRICED_STOCK = [
+    Ingredient(name, parse_hex(color), kg, price, strength)
+    for name, color, kg, price, strength in [
+        ("Resin", "#EDE6D6", 400, 1, 1.4), ("White", "#FAFAF7", 60, 6, 4.5), ("Black", "#141516", 12, 10, 5.2),
+        ("Red", "#C8281E", 9, 10, 7.1), ("Yellow", "#F0B428", 15, 8, 6.8), ("Blue", "#1F4A9A", 8, 12, 7.5),
+        ("Green", "#23804E", 6, 11, 6.5), ("Orange", "#EE7F1A", 7, 9, 6.0), ("Brown", "#7C4425", 10, 7, 5.0),
+        ("Violet", "#5B3A8C", 5, 14, 7.0),
+    ]
+]
+
+
+@pytest.mark.parametrize("target", ["#C79468", "#A087A4", "#FAF6E5"])
+def test_rounding_keeps_a_match_that_needs_very_strong_pigments(target: str) -> None:
+    """One 0.1 g step of M8 or M9 shifts these colors, and rounding cost ΔE00 2.19, 1.61 and 5.64."""
+    assert optimize_recipe(target, 100, FULL_PALETTE)["delta_e"] <= 0.02
+
+
+@pytest.mark.parametrize("target", ["#597889", "#53D25A", "#3D7488", "#61D6D5"])
+def test_a_recipe_uses_no_more_materials_than_it_needs(target: str) -> None:
+    """Workers weigh every one of them. Four are enough for any color this stock can match."""
+    result = optimize_recipe(target, 100, FULL_PALETTE)
+
+    assert result["delta_e"] <= 0.05
+    assert sum(row["mass_kg"] > 0 for row in result["recipe"]) <= 4
+
+
+@pytest.mark.parametrize(("target", "closest"), [("#D15473", 1.76), ("#E73480", 6.68), ("#F30824", 3.50)])
+def test_a_color_that_no_mix_matches_gets_the_closest_one(target: str, closest: float) -> None:
+    """Stalled solves stopped at ΔE00 15.51, 22.22 and 5.44.
+
+    With this much stock the closest mix needs at most three materials. The expected
+    values come from solving every set of three with a different method.
+    """
+    assert optimize_recipe(target, 100, FULL_PALETTE)["delta_e"] == pytest.approx(closest, abs=0.015)
+
+
 @pytest.mark.parametrize("target", ["#7A5544", "#8B5A3C", "#808080"])
 def test_minimum_dose_search_stays_accurate_on_a_full_palette(target: str) -> None:
     """With an unscaled objective these scored ΔE00 6.30, 6.27 and 4.00."""
@@ -230,6 +268,64 @@ def test_cost_optimization_searches_for_the_cheapest_feasible_recipe() -> None:
     assert result["optimization_objective"] == "lowest_cost_within_color_tolerance"
     assert result["total_cost"] == pytest.approx(1.0)
     assert result["delta_e"] <= 3
+
+
+@pytest.mark.parametrize(("target", "cheapest"), [
+    ("#5A7771", 262.35), ("#407C9D", 294.02), ("#689533", 326.69),
+    ("#A9763C", 285.49), ("#BB9041", 274.12), ("#E67E46", 269.95),
+])
+def test_the_lowest_cost_option_finds_the_cheapest_recipe(target: str, cheapest: float) -> None:
+    """The cheapest mix lies on the edge of the tolerance, where rounding tipped it over.
+
+    The search then fell back to an exact match that cost up to 58% more. The expected
+    costs come from linear programs over the edge of the tolerance.
+    """
+    result = optimize_recipe(target, 230, PRICED_STOCK, RecipeConstraints(color_tolerance_delta_e=1.0))
+
+    assert result["optimization_objective"] == "lowest_cost_within_color_tolerance"
+    assert result["delta_e"] <= 1
+    assert result["total_cost"] == pytest.approx(cheapest, abs=0.02)
+    # Four materials are enough, besides those that are used up.
+    assert sum(0 < row["mass_kg"] < row["available_kg"] for row in result["recipe"]) <= 4
+
+
+@pytest.mark.parametrize("target", ["#5A7771", "#A9763C"])
+def test_the_recipe_does_not_depend_on_the_currency(target: str) -> None:
+    recipes = []
+    for rate in (1, 100, 0.0071):
+        stock = [replace(item, cost_per_kg=item.cost_per_kg * rate) for item in PRICED_STOCK]
+        result = optimize_recipe(target, 230, stock, RecipeConstraints(color_tolerance_delta_e=1.0))
+        recipes.append([row["mass_kg"] for row in result["recipe"]])
+
+    assert recipes[0] == recipes[1] == recipes[2]
+
+
+def test_a_coarse_scale_still_gets_a_cheap_recipe() -> None:
+    """A dose may have to go to the step below or above. This cost 517.60 before."""
+    result = optimize_recipe(
+        "#C8D3C6", 230, PRICED_STOCK, RecipeConstraints(color_tolerance_delta_e=1.0, scale_increment_kg=0.1)
+    )
+
+    assert result["delta_e"] <= 1
+    assert result["total_cost"] < 235
+
+
+def test_screening_keeps_a_cheap_set() -> None:
+    """Ranking the sets by color alone dropped this one, and the recipe cost 252.60."""
+    result = optimize_recipe("#929F70", 230, PRICED_STOCK, RecipeConstraints(
+        minimum_dose_kg=0.5, scale_increment_kg=0.1, color_tolerance_delta_e=2.0))
+
+    assert result["search_strategy"] == "screened"
+    assert result["delta_e"] <= 2
+    assert result["total_cost"] < 249
+
+
+def test_equal_prices_leave_the_choice_to_the_color() -> None:
+    stock = [replace(item, cost_per_kg=3) for item in PRICED_STOCK]
+
+    result = optimize_recipe("#5A7771", 230, stock, RecipeConstraints(color_tolerance_delta_e=1.0))
+
+    assert result["delta_e"] <= 0.01
 
 
 def test_rounding_to_the_scale_keeps_a_small_batch_close() -> None:
@@ -418,15 +514,7 @@ def test_inventory_shortage_is_explained_and_names_exhausted_materials() -> None
 
 def test_a_shortage_is_not_blamed_on_the_materials() -> None:
     """More of the same white makes this green, so no new pigment is needed."""
-    stock = [
-        ("Resin", "#EDE6D6", 400, 1.4), ("White", "#FAFAF7", 60, 4.5), ("Black", "#141516", 12, 5.2),
-        ("Red", "#C8281E", 9, 7.1), ("Yellow", "#F0B428", 15, 6.8), ("Blue", "#1F4A9A", 8, 7.5),
-        ("Green", "#23804E", 6, 6.5), ("Orange", "#EE7F1A", 7, 6.0), ("Brown", "#7C4425", 10, 5.0),
-        ("Violet", "#5B3A8C", 5, 7.0),
-    ]
-    ingredients = [Ingredient(name, parse_hex(color), kg, strength=strength) for name, color, kg, strength in stock]
-
-    reachability = optimize_recipe("#7AD063", 230, ingredients)["target_reachability"]
+    reachability = optimize_recipe("#78D25C", 230, PRICED_STOCK)["target_reachability"]
 
     assert _codes(reachability["reasons"]) == {"inventory_limited"}
     assert reachability["suggestions"][0]["params"]["materials"] == ["White"]

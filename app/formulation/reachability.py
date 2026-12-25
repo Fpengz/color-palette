@@ -3,14 +3,15 @@ from __future__ import annotations
 import math
 
 import numpy as np
-from scipy.optimize import minimize
 
 from app.color import delta_e_2000, linear_to_lab, rgb_to_lab
 from app.formulation.models.kubelka_munk import _ks_to_reflectance, _mixed_lab
-from app.formulation.optimization.backends import OBJECTIVE_SCALE
+from app.formulation.optimization.backends import optimize_starts
 from app.formulation.optimization.objective import (
-    _color_loss_and_gradient,
-    _project_capped_simplex,
+    difference_and_gradient,
+    fill_batch,
+    share_units,
+    starting_mixes,
 )
 from app.formulation.policy import PreparedRecipePolicy, RecipeConstraints
 from app.formulation.types import Ingredient
@@ -73,36 +74,21 @@ def _best_continuous_mixture(
     """
     if float(caps.sum()) < 1 - 1e-9:
         return None
-    count = len(caps)
-    bounds = [(0.0, float(cap)) for cap in caps]
-    ones = np.ones(count)
-    equality = {"type": "eq", "fun": lambda values: float(values.sum() - 1.0), "jac": lambda values: ones}
-
-    def objective(fractions: np.ndarray) -> tuple[float, np.ndarray]:
-        value, gradient = _color_loss_and_gradient(
-            np.maximum(fractions, 0.0), ingredient_ks, target_lab
-        )
-        return value * OBJECTIVE_SCALE, np.where(fractions < 0.0, 0.0, gradient) * OBJECTIVE_SCALE
-
-    rng = np.random.default_rng(73)
-    seeds = [_project_capped_simplex(np.ones(count) / count, caps)]
-    for _ in range(starts):
-        seeds.append(_project_capped_simplex(rng.random(count), caps))
+    lower = np.zeros(len(caps))
+    units = share_units(ingredient_ks, target_lab)
 
     best: tuple[float, np.ndarray] | None = None
-    for seed in seeds:
-        result = minimize(
-            objective,
-            seed,
-            method="SLSQP",
-            jac=True,
-            bounds=bounds,
-            constraints=equality,
-            options={"maxiter": 200, "ftol": 1e-10, "disp": False},
-        )
-        if not np.all(np.isfinite(result.x)):
+    for solved, _ in optimize_starts(
+        starting_mixes(units, lower, caps, starts, np.random.default_rng(73)),
+        lower,
+        caps,
+        200,
+        lambda mix: difference_and_gradient(mix, ingredient_ks, target_lab),
+        units,
+    ):
+        if not np.all(np.isfinite(solved)):
             continue
-        fractions = _project_capped_simplex(result.x, caps)
+        fractions = fill_batch(solved, lower, caps)
         distance = delta_e_2000(target_lab, _mixed_lab(fractions, ingredient_ks))
         if best is None or distance < best[0]:
             best = (distance, fractions)
