@@ -19,7 +19,7 @@ _DOSE = re.compile(
     r"(?P<number>\d+\.\d{2,}|\d+\.\d(?=\s*(?:克|g)))\s*(?P<unit>公斤|千克|克|kg|g|[%％])", re.IGNORECASE)
 # Words before the name in a sentence, as in "配方使用天然树脂 95.92%".
 _LEAD = re.compile(r".*(?:使用了?|采用了?|包括|含有?|加入了?|添加了?|少量的?|需要?|以及|和|与|及|是|为)")
-_NOT_A_NAME = re.compile(r"[批配制做样]|生成|总|共|^(?:公斤|千克|克)$")
+_NOT_A_NAME = re.compile(r"[批配制做样]|生成|总|共|^(?:公斤|千克|克)$|[占约]|比例|含量|用量|重量|质量")
 
 
 def _matches(dose: Dose, number: str, unit: str) -> bool:

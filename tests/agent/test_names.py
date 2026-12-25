@@ -23,7 +23,8 @@ def test_a_translated_name_becomes_the_stock_name(text, expected):
 
 @pytest.mark.parametrize("text", [
     "- 暖黄色 0.1707 公斤（3.41%）", "- Ultramarine 0.0204 kg (0.41%)", "10斤的 #8B5A3C 配方已生成。",
-    "ΔE00 为 0.03，几乎无法察觉。", "- **Ultramarine**：0.0204 公斤（0.408%）", "先做 5 公斤小样。", "已生成 4.70 公斤批次的配方。", "已为您配制了5公斤#D8503F的配方。",
+    "ΔE00 为 0.03，几乎无法察觉。", "- **Ultramarine**：0.0204 公斤（0.408%）", "- Ultramarine 0.0204 公斤（占 0.41%）", "- Ultramarine 0.0204 公斤，占比 0.41%",
+    "- Ultramarine 0.0204 公斤（比例 0.408%）", "先做 5 公斤小样。", "已生成 4.70 公斤批次的配方。", "已为您配制了5公斤#D8503F的配方。",
     "减少一点黑色颜料。",
 ])
 def test_other_text_is_left_alone(text):
