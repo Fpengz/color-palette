@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import os
 import pickle
+import signal
+import subprocess
+import sys
+import time
 
 import pytest
 from fastapi.testclient import TestClient
@@ -104,3 +109,41 @@ def test_formulation_falls_back_when_no_worker_process_is_available(
 
     assert response.status_code == 200
     assert response.json()["delta_e"] >= 0
+
+
+SERVER = """
+import os
+from app.formulation.runtime import FormulationRuntime
+if __name__ == "__main__":
+    pool = FormulationRuntime(slots=2)._pool_or_none()
+    print(*{pool.submit(os.getpid).result() for _ in range(2)}, flush=True)
+    input()
+"""
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="uses SIGKILL")
+def test_workers_stop_when_the_server_is_killed(tmp_path) -> None:
+    """A crashed server must not leave workers holding memory until the next reboot."""
+    script = tmp_path / "server.py"
+    script.write_text(SERVER, encoding="utf-8")
+    server = subprocess.Popen(
+        [sys.executable, str(script)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        env={**os.environ, "PYTHONPATH": os.getcwd()},
+    )
+    workers = [int(pid) for pid in server.stdout.readline().split()]
+    server.send_signal(signal.SIGKILL)
+    server.communicate()
+    assert workers
+    deadline = time.monotonic() + 10
+    while workers and time.monotonic() < deadline:
+        time.sleep(0.05)
+        workers = [pid for pid in workers if _is_alive(pid)]
+    assert not workers
+
+
+def _is_alive(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True

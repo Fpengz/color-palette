@@ -18,6 +18,22 @@ from app.formulation import FormulationRequest, FormulationResult, formulate
 FORMULATION_SLOTS = max(1, min(8, os.cpu_count() or 2))
 
 
+def _exit_with_server() -> None:
+    """Stop this worker when the server dies without shutting its pool down.
+
+    Idle workers wait on a queue that their siblings also hold open, so a killed
+    server would otherwise leave all of them running.
+    """
+    server = multiprocessing.parent_process()
+
+    def watch() -> None:
+        server.join()
+        os._exit(0)
+
+    if server is not None:
+        threading.Thread(target=watch, daemon=True).start()
+
+
 class FormulationBusy(RuntimeError):
     """Raised when admission control would accept unbounded waiting work."""
 
@@ -75,6 +91,7 @@ class FormulationRuntime:
                     self._pool = ProcessPoolExecutor(
                         max_workers=self.slots,
                         mp_context=multiprocessing.get_context("spawn"),
+                        initializer=_exit_with_server,
                     )
                 except (OSError, ValueError, ImportError):
                     # Some sandboxes and container policies forbid subprocesses.
