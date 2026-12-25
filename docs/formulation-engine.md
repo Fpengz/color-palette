@@ -22,8 +22,8 @@ requires an explicit target.
 1. treats three linear RGB channels as reflectance and derives K/S for each material;
 2. scales K/S by the material's relative `strength`;
 3. mixes K/S with an opaque Kubelka–Munk approximation;
-4. searches with SLSQP on squared CIE76, which is smoother than CIEDE2000;
-5. rounds each candidate to the dispensing scale, then ranks it by CIEDE2000; and
+4. searches with SLSQP on squared CIEDE2000, the formula that also ranks the recipes;
+5. puts the doses on the dispensing scale, as described below; and
 6. derives mass, share and cost from the rounded doses.
 
 Reflectance is inverted as `1 / (1 + k + sqrt(k² + 2k))`. The textbook form loses
@@ -34,12 +34,31 @@ cannot represent wavelength-dependent absorption and scattering.
 
 Recipes can also respect minimum doses, scale increments, locked or mutually exclusive
 materials, ingredient count, correction doses and cost within a color tolerance.
-Small sets of materials are searched exhaustively. Larger sets are screened first, and
-the response reports how many combinations were considered and refined.
+Small sets of materials are searched exhaustively. Larger sets are screened first, by
+color or, with a tolerance, by cost. The response reports how many combinations were
+considered and refined.
 
 `app/formulation/reachability.py` explains a miss by solving again with fewer
 restrictions. It separates limits of the materials, stock, constraints and scale. The
 explanation describes the digital model only.
+
+## Rounding to the scale
+
+One scale step of a strong pigment can change the color visibly. Rounding every dose at
+once can therefore lose a match that the search has found. In one test it cost ΔE00 5.6.
+
+`app/formulation/optimization/rounding.py` makes rounding part of the search. It holds
+the most sensitive dose on the step below or above and solves the rest again, so the
+other materials make up for it. It repeats this until rounding no longer matters. On a
+coarse scale it tries many combinations, which can take about a second.
+
+Nobody sees a difference of ΔE00 0.05, so among recipes that close to the best one, the
+one with the fewest materials wins. Every further material has to make a visible
+difference.
+
+With a color tolerance, the engine returns the cheapest recipe inside it. That recipe
+lies on the edge of the tolerance, where plain rounding can tip it over. Prices count
+only relative to each other, so the recipe is the same in every currency.
 
 ## Serving
 
@@ -53,6 +72,10 @@ untrusted callers.
 Every computer runs the same SciPy search, so a recipe does not depend on how Chromix
 was installed. SLSQP expects an objective near 1, so the squared color difference is
 scaled down first. Unscaled, most solves stopped early.
+
+It also needs shares that matter about equally. A strong pigment acts at a millionth of
+the share a resin needs, so each share is counted in a unit that fits its material. In
+plain shares, most solves stalled on colors that no mix can match.
 
 An earlier Rust solver screened material sets faster. It was removed because its
 first-order method could drop the best set. In one test the recipe then missed by

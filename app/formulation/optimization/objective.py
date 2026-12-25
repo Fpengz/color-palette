@@ -3,55 +3,63 @@ from __future__ import annotations
 import numpy as np
 
 from app.color.conversion import D65_WHITE_XYZ, LAB_DELTA, LINEAR_RGB_TO_XYZ
-from app.formulation.models.kubelka_munk import _ks_to_reflectance
+from app.color.difference import delta_e_2000
+from app.formulation.models.kubelka_munk import _ks_to_reflectance, _reflectance_to_ks
 
 # Lab = A @ f + offset, with f the CIE nonlinear-compressed XYZ ratios.
 _LAB_FROM_F = np.array([[0.0, 116.0, 0.0], [500.0, -500.0, 0.0], [0.0, 200.0, -200.0]])
 _LAB_OFFSET = np.array([-16.0, 0.0, 0.0])
 _KS_GRADIENT_FLOOR = 1e-9
+# Small, because CIEDE2000 has a kink at colors without a hue, and dark mixes come close to it.
+_LAB_STEPS = 1e-6 * np.eye(3)
+# A white target has almost no K/S of its own to measure the materials against.
+_SMALLEST_TARGET_KS = 0.02
 
 
-def _project_capped_simplex(values: np.ndarray, caps: np.ndarray, total: float = 1.0) -> np.ndarray:
-    """Project values onto sum(x)=1 with 0<=x<=caps using bisection."""
-    if caps.sum() < total - 1e-9:
-        raise ValueError("Available ingredient mass is insufficient for this batch")
-    low = float(np.min(values - caps))
-    high = float(np.max(values))
-    for _ in range(80):
-        midpoint = (low + high) / 2
-        projected = np.clip(values - midpoint, 0, caps)
-        if projected.sum() > total:
-            low = midpoint
-        else:
-            high = midpoint
-    result = np.clip(values - high, 0, caps)
-    # Correct tiny floating point residual on a component with headroom.
-    residual = total - result.sum()
-    if abs(residual) > 1e-10:
-        candidates = np.where((result > 0) & (result < caps))[0]
-        if len(candidates) == 0:
-            candidates = np.where(result < caps)[0]
-        if len(candidates) == 0:
-            raise ValueError("Available ingredient mass is insufficient for this batch")
-        result[candidates[0]] += residual
-    return result
+def share_units(ingredient_ks: np.ndarray, target_lab: np.ndarray) -> np.ndarray:
+    """Size one unit of each material so that all of them move the color about as much.
+
+    A strong pigment acts at a millionth of the share a resin needs. Counted in plain
+    shares, most solves stalled and random starts were nearly black.
+    """
+    luminance = ((target_lab[0] + 16.0) / 116.0) ** 3
+    target_ks = max(float(_reflectance_to_ks(luminance)), _SMALLEST_TARGET_KS)
+    return 1.0 / np.maximum(1.0, ingredient_ks.mean(axis=1) / target_ks)
 
 
-def _color_loss_and_gradient(
-    fractions: np.ndarray,
-    ingredient_ks: np.ndarray,
-    target_lab: np.ndarray,
+def fill_batch(weights: np.ndarray, lower: np.ndarray, upper: np.ndarray) -> np.ndarray:
+    """Shares in proportion to the weights that add up to one and respect the bounds."""
+    weights = np.maximum(weights, 1e-15)
+    # The total grows in straight lines between the points where a share meets a bound.
+    edges = np.unique(np.concatenate([lower / weights, upper / weights]))
+    totals = np.clip(edges[:, None] * weights, lower, upper).sum(axis=1)
+    return np.clip(np.interp(1.0, totals, edges) * weights, lower, upper)
+
+
+def starting_mixes(
+    units: np.ndarray, lower: np.ndarray, upper: np.ndarray, count: int, rng: np.random.Generator
+) -> np.ndarray:
+    """One even mix and ``count`` random ones, with less of each stronger pigment.
+
+    The fourth power lets a few materials lead each mix. Even draws resemble each other,
+    and for some colors that no mix matches they all missed the closest one.
+    """
+    draws = [np.ones(len(units)), *(rng.random(len(units)) ** 4 for _ in range(count))]
+    return np.asarray([fill_batch(units * draw, lower, upper) for draw in draws])
+
+
+def difference_and_gradient(
+    fractions: np.ndarray, ingredient_ks: np.ndarray, target_lab: np.ndarray
 ) -> tuple[float, np.ndarray]:
-    """Squared CIE76 Lab distance to the target and its gradient in the fractions.
+    """Squared CIEDE2000 distance to the target and its gradient in the fractions.
 
-    The search minimizes this smooth surrogate; every candidate is then
-    rescored with CIEDE2000 on the dispensed doses, so the reported metric is
-    unchanged. Searching on squared CIEDE2000 directly stalled SLSQP at
-    single-material vertices (for example ΔE00 8.9 instead of 0.0 for the
-    default target color), because its weighting terms are not smooth.
+    The search, the ranking and the color tolerance all use this one formula. The square
+    is smooth at the target, where the distance itself has a kink.
 
-    The chain is fractions -> K/S -> reflectance -> XYZ -> Lab; every step is
-    elementwise except the two 3x3 matrices, so the gradient is analytic.
+    The chain is fractions -> K/S -> reflectance -> XYZ -> Lab -> CIEDE2000. Every step up
+    to Lab is elementwise except the two 3x3 matrices, so its gradient is analytic.
+    CIEDE2000 depends on three Lab values, so central differences there cost the same for
+    any number of materials.
     """
     ks = np.maximum(fractions @ ingredient_ks, 0.0)
     reflectance = _ks_to_reflectance(ks)
@@ -71,7 +79,11 @@ def _color_loss_and_gradient(
         1.0 / (3 * LAB_DELTA**2),
     )
 
-    difference = _LAB_FROM_F @ f + _LAB_OFFSET - target_lab
-    gradient_xyz = (_LAB_FROM_F.T @ (2.0 * difference)) * d_f_d_xyz
+    lab = _LAB_FROM_F @ f + _LAB_OFFSET
+    gradient_lab = np.array([
+        (delta_e_2000(target_lab, lab + step) ** 2 - delta_e_2000(target_lab, lab - step) ** 2) / (2.0 * step.sum())
+        for step in _LAB_STEPS
+    ])
+    gradient_xyz = (_LAB_FROM_F.T @ gradient_lab) * d_f_d_xyz
     gradient_ks = (scaled @ gradient_xyz) * d_reflectance_d_ks
-    return float(difference @ difference), ingredient_ks @ gradient_ks
+    return delta_e_2000(target_lab, lab) ** 2, ingredient_ks @ gradient_ks

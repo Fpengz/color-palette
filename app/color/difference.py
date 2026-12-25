@@ -21,8 +21,9 @@ def delta_e_2000(lab_a: np.ndarray, lab_b: np.ndarray) -> float:
     if first.shape != (3,) or second.shape != (3,):
         raise ValueError("CIEDE2000 expects two Lab colors with three components")
 
-    l1, a1, b1 = first
-    l2, a2, b2 = second
+    # Plain floats: a recipe search calls this many thousand times.
+    l1, a1, b1 = first.tolist()
+    l2, a2, b2 = second.tolist()
     c1 = math.hypot(a1, b1)
     c2 = math.hypot(a2, b2)
     mean_c = (c1 + c2) / 2
