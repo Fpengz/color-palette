@@ -32,10 +32,25 @@ def test_a_failed_run_is_closed(monkeypatch):
         yield
 
     monkeypatch.setattr(agent, "run_agent", broken)
-    with pytest.raises(RuntimeError):
-        client.post("/api/agent/runs", json=request)
+    response = client.post("/api/agent/runs", json=request)
+    assert json.loads(response.text.splitlines()[-1]) == {"type": "error", "code": "run_failed"}
     assert runs.open(request["run_id"])
     runs.close(request["run_id"])
+
+
+def test_the_log_records_a_run_without_its_words(monkeypatch, caplog):
+    async def fake(*args, **options):
+        yield {"type": "tool_error", "name": "mix_recipe", "code": "invalid_call"}
+        yield {"type": "tool_error", "name": "secret\nname", "code": "invalid_call"}
+        yield {"type": "tool_done", "name": "mix_recipe", "data": {"secret": "Resin X"}}
+        yield {"type": "done", "answer": "secret answer", "complete": True, "withheld": 1}
+
+    monkeypatch.setattr(agent, "run_agent", fake)
+    with caplog.at_level("INFO", "chromix.agent"):
+        client.post("/api/agent/runs", json={**request, "question": "secret question"},
+                    headers={"X-Chromix-Provider": "openai", "X-Chromix-Model": "m", "X-Chromix-Key": "secret-key"})
+    assert "tools=mix_recipe=invalid_call,unknown=invalid_call,mix_recipe end=done complete=True withheld=1" in caplog.text
+    assert "secret" not in caplog.text
 
 
 def test_unread_messages_are_limited():

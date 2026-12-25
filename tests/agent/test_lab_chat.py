@@ -159,6 +159,16 @@ def test_summary_and_recall_are_separate(monkeypatch):
     assert response.status_code == 200
 
 
+def test_summary_may_not_add_an_amount(monkeypatch):
+    async def post(self, url, **kwargs):
+        return httpx.Response(200, request=httpx.Request("POST", url),
+                              json={"message": {"content": "炭黑减到 0.10%。料温升到 230℃。"}})
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", post)
+    body = {"locale": "zh", "notes": ["炭黑从 0.12% 减到 0.10%", "换了新料"]}
+    assert client.post("/api/lab/summary", json=body).json() == {"draft": "炭黑减到 0.10%。"}
+
+
 @pytest.mark.parametrize("notes", [[], [" "], ["a" * 501], ["test"] * 9])
 def test_summary_rejects_invalid_notes(notes):
     assert client.post("/api/lab/summary", json={"locale": "zh", "notes": notes}).status_code == 422

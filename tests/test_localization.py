@@ -76,3 +76,15 @@ def test_translation_placeholders_match_the_parameters_the_server_sends(locale: 
         required = set(re.findall(r"\{(\w+)\}", LOCALES[locale][key]))
         for supplied in sites:
             assert required <= supplied, f"{locale}/{key} missing {required - supplied}"
+
+
+def test_every_run_failure_is_translated() -> None:
+    codes = set()
+    for name in ("agent/loop.py", "agent/model_client.py", "api/routes/agent.py"):
+        source = (ROOT / "app" / name).read_text(encoding="utf-8")
+        codes |= set(re.findall(r'"((?:model|run)_(?:unavailable|key|config|limit|offline|missing|timeout|context|interrupted|failed))"', source))
+    assert {"model_offline", "model_timeout", "model_context", "run_failed"} <= codes
+    # The interface shows its general message for this one.
+    codes -= {"model_unavailable"}
+    for translations in LOCALES.values():
+        assert {f"error_{code}" for code in codes} <= translations.keys()

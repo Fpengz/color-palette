@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import json
+import logging
+import time
 from collections.abc import AsyncIterator, Iterator
 from contextlib import contextmanager
 
@@ -11,11 +13,12 @@ from app.agent.loop import run_agent
 from app.agent.model_client import ModelUnavailable
 from app.agent.runs import runs
 from app.agent.service import ask_operator_assistant, summarize_trial
-from app.agent.toolbox import Session
+from app.agent.toolbox import TOOLS, Session
 from app.api.dependencies import SelectedModel
 from app.api.schemas.agent import LabChatRequest, RunId, RunMessage, RunRequest, TrialNotes
 
 router = APIRouter()
+logger = logging.getLogger("chromix.agent")
 
 
 @contextmanager
@@ -33,6 +36,7 @@ async def start_run(request: RunRequest, model: SelectedModel) -> StreamingRespo
     run_id = request.run_id
 
     async def events() -> AsyncIterator[str]:
+        started, tools, ending = time.monotonic(), [], "stopped"
         # Open here, not above, so a client that leaves early cannot strand the run.
         if not runs.open(run_id):
             yield json.dumps({"type": "error", "code": "model_unavailable"}) + "\n"
@@ -44,9 +48,29 @@ async def start_run(request: RunRequest, model: SelectedModel) -> StreamingRespo
                 Session(request.workspace), model, locale=request.locale, style=request.style.strip(),
                 take_messages=lambda: runs.take(run_id), finish=lambda: runs.finish(run_id),
             ):
+                match event["type"]:
+                    case "tool_done":
+                        tools.append(event["name"])
+                    case "tool_error":
+                        # A name the model made up could hold anything, so do not log it.
+                        name = event["name"] if event["name"] in TOOLS else "unknown"
+                        tools.append(f"{name}={event['code']}")
+                    case "error":
+                        ending = event["code"]
+                    case "done":
+                        ending = f"done complete={event['complete']} withheld={event['withheld']}"
                 yield json.dumps(event, ensure_ascii=False) + "\n"
+        except Exception:
+            ending = "run_failed"
+            logger.exception("Run %s failed", run_id[:8])
+            yield json.dumps({"type": "error", "code": "run_failed"}) + "\n"
         finally:
             runs.close(run_id)
+            # Only codes and timings. The conversation stays out of the log.
+            logger.info(
+                "run=%s provider=%s model=%s seconds=%.1f tools=%s end=%s", run_id[:8], model.provider, model.model,
+                time.monotonic() - started, ",".join(tools) or "-", ending,
+            )
 
     return StreamingResponse(events(), media_type="application/x-ndjson", headers={"Cache-Control": "no-store"})
 

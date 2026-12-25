@@ -2,6 +2,9 @@
 
 Interactive documentation for every endpoint is at <http://127.0.0.1:8000/docs>.
 
+Requests that change or calculate something are refused with `403` when a browser sends
+them from another website. Scripts that send no `Origin` header are not affected.
+
 ## Image and digital formulation
 
 Analyze a complete image or an explicit pixel region. The API uses decoded
@@ -123,8 +126,8 @@ The response is a stream with one JSON event per line. Closing the connection st
 | `tool_error` | A refused or failed call. `invalid_call` means the model can correct it. |
 | `received` | A message sent during the run was read |
 | `retry` | A brief model failure. The run tries again after `seconds`. |
-| `done` | The full `answer`. `waiting_for` names a missing input. `withheld` counts sentences left out. |
-| `error` | The run failed. `code` is a `model_…` code. |
+| `done` | The full `answer`. `waiting_for` names a missing input. `withheld` counts sentences left out because they gave an amount or machine setting that came from neither the operator nor a recipe. |
+| `error` | The run failed. `code` is a `model_…` code, or `run_failed` for a fault in Chromix. |
 
 Send another message to a running answer with
 `POST /api/agent/runs/{run_id}/messages` and `{"text": "Use 3 kg instead"}`.
@@ -142,7 +145,8 @@ the `facts` returned by `done`.
 {"locale":"zh","target":[60,0,2],"measured":[57.2,0.8,4.1],"question":"如何排查偏黄？","history":[]}
 ```
 
-It returns an `answer` string, plus `tools` when tools ran. FastAPI recomputes
+It returns an `answer` string, plus `tools` when tools ran and `withheld` when
+sentences were left out, as in an assistant run. FastAPI recomputes
 CIEDE2000 and signed differences before calling the selected model. If the model is
 unavailable the request fails with `503`; `/api/lab/compare` still works.
 

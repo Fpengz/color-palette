@@ -102,6 +102,24 @@ def test_unsupported_dose_is_withheld_from_the_answer():
     assert "5%" not in json.dumps(events, ensure_ascii=False)
 
 
+def test_a_measured_difference_is_not_given_as_a_dose():
+    question = "目标 Lab 28, 0, -0.5，打样实测 26.8, 0.3, 0.6。差多少？炭黑要减多少？"
+    events, _ = run(question, [
+        calls(("compare_colors", {"target": "28, 0, -0.5", "sample": "26.8, 0.3, 0.6"})),
+        says("样品偏暗 1.2。", "炭黑需减少约 1.2 ", "单位以接近目标色。"),
+    ])
+    assert events[-1]["answer"] == "样品偏暗 1.2。" and events[-1]["withheld"] == 1
+    assert "".join(event["text"] for event in events if event["type"] == "text") == "样品偏暗 1.2。"
+
+
+def test_a_new_recipe_supports_its_own_amounts():
+    mix = calls(("mix_recipe", {"target": "#D8503F", "amount": 2, "unit": "kg"}))
+    row = next(row for row in run("Mix 2 kg of #D8503F", [mix, says("Done.")])[0][1]["data"]["recipe"] if row["name"] == "Red")
+    answer = f"Red is {row['mass_kg'] * 1000:g} g, or {row['percentage']:.2f}%."
+    events, _ = run("Mix 2 kg of #D8503F", [mix, says(answer, " Add 7% more red.")])
+    assert events[-1]["answer"] == answer and events[-1]["withheld"] == 1
+
+
 def test_message_sent_during_a_run_is_answered_in_it():
     waiting = [["Use 3 kg instead"], []]
     events, requests = run("Mix 2 kg of #D8503F", [
@@ -196,3 +214,91 @@ def test_converted_batches_fit_the_scale(ask, amount, unit, expected):
         assert "larger batch" in events[1]["message"]
     else:
         assert events[1]["data"]["batch_kg"] == expected
+
+
+@pytest.mark.parametrize("ask,arguments,expected", [
+    ("Compare Lab 60, 0, 2 vs 57.2, 0.8, 4.1", {"target": "L 57.2, a 0.8, b 4.1", "sample": "L 60, a 0, b 2"}, [60, 0, 2]),
+    ("Sample 57.2, 0.8, 4.1, standard 60, 0, 2", {"target": "57.2, 0.8, 4.1", "sample": "60, 0, 2"}, [60, 0, 2]),
+    ("How far off is it?", {"target": "target", "sample": "measured"}, [50, 1, 1]),
+    ("离目标多远？", {"target": "目标颜色", "sample": "当前样品"}, [50, 1, 1]),
+])
+def test_target_and_sample_cannot_be_swapped(ask, arguments, expected):
+    events, _ = run(ask, [calls(("compare_colors", arguments)), says("Done.")],
+                    workspace={"readings": {"target": [50, 1, 1], "measured": [49, 1, 1]}})
+    assert list(events[1]["data"]["target"]) == expected
+
+
+def test_words_without_readings_ask_for_readings():
+    _, requests = run("我的样品偏黄吗？", [calls(("compare_colors", {"target": "目标颜色", "sample": "当前样品"})), says("请提供读数。")])
+    assert "need 'readings'" in requests[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("ask,arguments", [
+    ("About 250 grams that looks like #0C5A5C", {"target": "#0C5A5C", "amount": 1, "unit": "kg"}),
+    ("About 250 grams that looks like #0C5A5C", {"target": "#0C5A5C"}),
+    ("配 250 克 #0C5A5C", {"target": "#0C5A5C", "amount": 1, "unit": "kg"}),
+])
+def test_the_default_batch_never_replaces_the_requested_amount(ask, arguments):
+    right = {"target": "#0C5A5C", "amount": 250, "unit": "g"}
+    events, requests = run(ask, [calls(("mix_recipe", arguments)), calls(("mix_recipe", right)), says("Done.")])
+    assert kinds(events)[:2] == ["tool_start", "tool_error"]
+    assert "0.25 kg" in requests[1]["messages"][-1]["content"]
+    assert next(e for e in events if e["type"] == "tool_done")["data"]["batch_kg"] == 0.25
+
+
+def test_an_amount_from_an_earlier_turn_does_not_block_the_default_batch():
+    events, _ = run("Now #0C5A5C", [calls(("mix_recipe", {"target": "#0C5A5C"})), says("Done.")],
+                    history=[{"question": "Mix 5 kg of #D8503F"}])
+    assert events[1]["data"]["batch_kg"] == 1
+
+
+@pytest.mark.parametrize("ask,reminded", [
+    ("How far off is it and what should we try next?", True), ("差多少？下一轮小样怎么安排？", True),
+    ("Are we getting closer, and what's next?", True), ("How far off is it?", False), ("差多少？", False),
+])
+def test_a_comparison_reminds_the_model_of_the_next_trial(ask, reminded):
+    _, requests = run(ask, [calls(("compare_colors", {})), says("Done."), says("Done.")],
+                      workspace={"readings": {"target": [50, 1, 1], "measured": [49, 1, 1]}})
+    assert ("plan_trial" in requests[1]["messages"][-1]["content"]) is reminded
+
+
+TYPED = "Target Lab 28, 0, -0.5 and the plaque reads 26.8, 0.3, 0.6. How far off is it?"
+OLD = {"readings": {"target": [50, 1, 1], "measured": [49, 1, 1]}}
+
+
+@pytest.mark.parametrize("workspace", [None, OLD])
+@pytest.mark.parametrize("arguments", [
+    {"target": "Lab 28, 0, -0.5", "sample": "plaque"}, {"target": "target", "sample": "measured"},
+    {"target": "28, 0, -0.5", "sample": "the part from line two"}, {},
+])
+def test_typed_readings_are_never_replaced_by_the_open_ones(workspace, arguments):
+    if workspace is None and not arguments:
+        pytest.skip("Nothing is open to compare")
+    right = {"target": "28, 0, -0.5", "sample": "26.8, 0.3, 0.6"}
+    events, requests = run(TYPED, [calls(("compare_colors", arguments)), calls(("compare_colors", right)), says("Done.")],
+                           workspace=workspace)
+    assert kinds(events)[:2] == ["tool_start", "tool_error"]
+    assert "26.8, 0.3, 0.6" in requests[1]["messages"][-1]["content"]
+    assert list(next(e for e in events if e["type"] == "tool_done")["data"]["measured"]) == [26.8, 0.3, 0.6]
+
+
+@pytest.mark.parametrize("ask", ["Is L 57, a 1, b 2 near the target?", "实测 57，1，2，离目标多远？"])
+def test_one_typed_reading_can_be_compared_with_the_open_target(ask):
+    events, _ = run(ask, [calls(("compare_colors", {"target": "target", "sample": "57, 1, 2"})), says("Done.")], workspace=OLD)
+    assert list(events[1]["data"]["target"]) == [50, 1, 1]
+
+
+@pytest.mark.parametrize("word", ["plaque", "the chip", "小样"])
+def test_shop_words_for_the_sample_use_the_open_reading(word):
+    events, _ = run("How far off is it?", [calls(("compare_colors", {"target": "target", "sample": word})), says("Done.")],
+                    workspace=OLD)
+    assert list(events[1]["data"]["measured"]) == [49, 1, 1]
+
+
+@pytest.mark.parametrize("arguments", [
+    {"target": "#D8503F", "sample": "#D0362B"}, {"target": "#D0362B", "sample": "#D8503F"},
+])
+def test_a_color_comparison_names_the_darker_color(arguments):
+    _, requests = run("How different do #D8503F and #D0362B look?", [calls(("compare_colors", arguments)), says("Done.")])
+    told = json.loads(requests[1]["messages"][-1]["content"])
+    assert told["direction"] == "#D0362B is darker, redder, yellower than #D8503F"

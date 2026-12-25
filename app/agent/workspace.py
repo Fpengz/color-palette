@@ -65,12 +65,14 @@ class Workspace(BaseModel):
     trials: str = Field(default="", max_length=1200)
     past_chats: str = Field(default="", max_length=3000)
 
-    def for_model(self) -> str:
+    def for_model(self, *, past_chats: bool = True) -> str:
         """Describe the workspace, with only a count for the material inventory."""
         view = self.model_dump(
             include={"readings", "digital_readings", "baseline", "spectrum", "recipe", "notes", "trials", "past_chats"},
             exclude={"recipe": {"comparison_lab"}}, exclude_defaults=True,
         )
+        if not past_chats:
+            view.pop("past_chats", None)
         if self.palette:
             view["palette"] = {
                 "swatches": [
@@ -85,9 +87,13 @@ class Workspace(BaseModel):
         return json.dumps(view, ensure_ascii=False)
 
     def add_to(self, evidence: Evidence) -> None:
-        for text in (self.notes, self.trials, self.past_chats):
+        used = self.recipe.ingredients if self.recipe else []
+        evidence.add_materials(item.name for item in (*self.inventory, *used))
+        for text in (self.notes, self.trials):
             evidence.add_text(text)
+        _add_past_chats(self.past_chats, evidence)
         if self.palette:
+            evidence.coverage.extend(color.share for color in self.palette.colors if color.share is not None)
             for color in self.palette.colors:
                 evidence.add_color(color.hex)
             if self.palette.selected:
@@ -105,3 +111,16 @@ class Workspace(BaseModel):
             evidence.kilograms.append(self.recipe.batch_kg)
             evidence.kilograms.extend(dose.mass_kg for dose in self.recipe.ingredients)
             evidence.percentages.extend(d.percentage for d in self.recipe.ingredients if d.percentage is not None)
+
+
+def _add_past_chats(text: str, evidence: Evidence) -> None:
+    """Read saved chats. The model wrote part of them, so only questions, recipes and confirmed trials support a dose."""
+    evidence.add_values(text)
+    try:
+        items = [item for chat in json.loads(text or "[]") for item in chat["evidence"]]
+        for item in items:
+            evidence.add_text(item.get("question") or "")
+            if item.get("type") == "formula" or item.get("confirmed"):
+                evidence.add_text(item["result"])
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return  # Not the browser's format, so nothing in it can support a dose.

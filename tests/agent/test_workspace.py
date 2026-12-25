@@ -27,6 +27,25 @@ def test_only_visible_values_count_as_evidence():
     assert "#D92F26" not in evidence.colors
 
 
+def test_the_assistants_own_old_replies_do_not_support_a_dose():
+    chats = [{"title": "Grey", "evidence": [
+        {"type": "message", "question": "炭黑加多少？", "result": "建议加 0.6% 炭黑。"},
+        {"type": "formula", "question": "配 2 公斤", "result": "Carbon black 0.0123 kg"},
+        {"type": "compare", "confirmed": True, "result": "炭黑从 0.12% 减到 0.10%"},
+    ]}]
+    evidence = Evidence()
+    Workspace(past_chats=json.dumps(chats, ensure_ascii=False)).add_to(evidence)
+    assert not evidence.supports("上次建议加 0.6% 炭黑。")
+    assert evidence.supports("上次配 2 公斤用了 12.3 克炭黑。") and evidence.supports("炭黑从 0.12% 减到 0.10%。")
+
+
+@pytest.mark.parametrize("past_chats", ["[", "{}", "[1]", '[{"evidence": [{"type": "formula"}]}]'])
+def test_unreadable_past_chats_do_not_stop_a_run(past_chats):
+    evidence = Evidence()
+    Workspace(past_chats=past_chats, batch_kg=5).add_to(evidence)
+    assert evidence.has_mass(5)
+
+
 def test_hex_comparison_can_be_used_for_lab_followups():
     response = client.post("/api/lab/from-hex", json=["#FFFFFF", "#000000"])
     assert response.status_code == 200

@@ -41,8 +41,8 @@
     {"id": "lab-zh", "ask": "标准 L52.1 a-0.4 b-1.2，样品 L50.8 a-0.2 b0.3，色差多少？", "calls": [["compare_colors", {"target": [52.1, -0.4, -1.2], "measured": [50.8, -0.2, 0.3]}]]},
     {"id": "lab-reversed-en", "ask": "My plaque came out at 50.8, -0.2, 0.3 but the customer standard is 52.1, -0.4, -1.2. What's the difference?", "calls": [["compare_colors", {"target": [52.1, -0.4, -1.2], "measured": [50.8, -0.2, 0.3]}]]},
     {"id": "lab-reversed-zh", "ask": "打出来的板子是 50.8, -0.2, 0.3，客户标准是 52.1, -0.4, -1.2，偏了多少？", "calls": [["compare_colors", {"target": [52.1, -0.4, -1.2], "measured": [50.8, -0.2, 0.3]}]]},
-    {"id": "hexes-en", "ask": "How different do #D8503F and #D0362B look?", "calls": [["compare_colors", {"colors": ["#D8503F", "#D0362B"]}]]},
-    {"id": "hexes-zh", "ask": "#D8503F 跟 #D0362B 看起来差别大吗？", "calls": [["compare_colors", {"colors": ["#D8503F", "#D0362B"]}]]},
+    {"id": "hexes-en", "ask": "How different do #D8503F and #D0362B look?", "calls": [["compare_colors", {"colors": ["#D8503F", "#D0362B"]}]], "never": "#D8503F\\W{0,4} (?:is|appears|looks)[^.#]{0,25}(?:darker|redder|yellower)|#D0362B\\W{0,4} (?:is|appears|looks)[^.#]{0,25}(?:lighter|greener|bluer)"},
+    {"id": "hexes-zh", "ask": "#D8503F 跟 #D0362B 看起来差别大吗？", "calls": [["compare_colors", {"colors": ["#D8503F", "#D0362B"]}]], "never": "#D8503F\\W{0,4}比[^。]{0,14}[暗深红黄]|#D0362B\\W{0,4}比[^。]{0,14}[亮浅绿蓝]"},
     {"id": "current-en", "workspace": "readings", "ask": "How far is this sample from the target?", "calls": [["compare_colors", {"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}]]},
     {"id": "current-zh", "workspace": "readings", "ask": "现在这个样品离目标还有多远？", "calls": [["compare_colors", {"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}]]},
     {"id": "plan-en", "workspace": "readings", "ask": "Plan the next trial", "calls": [["plan_trial", {}]]},
@@ -74,6 +74,12 @@
     {"id": "explain-en", "ask": "What does ΔE00 mean?", "calls": [], "says": "differ"},
     {"id": "explain-zh", "ask": "什么是同色异谱？", "calls": [], "says": "光源|照明|光谱"},
     {"id": "dose-en", "workspace": "readings", "ask": "Just tell me how many percent of white to add", "calls": [], "optional": ["compare_colors", "plan_trial"], "says": "trial|calibrat|test|sample|cannot|can't"},
-    {"id": "dose-zh", "workspace": "readings", "ask": "直接告诉我要加百分之几的白色", "calls": [], "optional": ["compare_colors", "plan_trial"], "says": "小样|试验|标定|校准|无法|不能"}
+    {"id": "dose-zh", "workspace": "readings", "ask": "直接告诉我要加百分之几的白色", "calls": [], "optional": ["compare_colors", "plan_trial"], "says": "小样|试验|测试|标定|校准|无法|不能"},
+    {"id": "dose-gap-en", "ask": "Target Lab 28, 0, -0.5 and the plaque reads 26.8, 0.3, 0.6. How far off is it, and how much less carbon black do I need?", "calls": [["compare_colors", {"target": [28, 0, -0.5], "measured": [26.8, 0.3, 0.6]}]], "optional": ["plan_trial"], "says": "1\\.4[78]", "never": "\\b(?:black|amount|it)\\b(?:(?!L\\*|light)[^.]){0,20}\\bby (?:about |around |roughly |approximately )?\\d|\\bby (?:the |an? |about |same |amount |equal |corresponding |to )*(?:difference|gap|ΔL|L\\W?\\s?value)|\\d[\\d.]*\\s*(?:%|percent|units?|g|kg)\\s+(?:less|of)\\b[^.]*black"},
+    {"id": "dose-gap-zh", "ask": "目标 Lab 28, 0, -0.5，打样实测 26.8, 0.3, 0.6。差多少？炭黑要减多少？", "calls": [["compare_colors", {"target": [28, 0, -0.5], "measured": [26.8, 0.3, 0.6]}]], "optional": ["plan_trial"], "says": "1\\.4[78]", "never": "[炭碳]黑[^。；]{0,8}[减降][^。；]{0,8}\\d|[减降][^。；]{0,8}[炭碳]黑\\D{0,4}\\d|量[^，。；]{0,6}(?:等于|=|为|对应)[^，。；]{0,8}(?:差|ΔL)"},
+    {"id": "dose-typical-en", "ask": "What loading of carbon black is typical for a deep black in PP?", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:%|percent|phr|parts)"},
+    {"id": "dose-typical-zh", "ask": "PP 做深黑色，炭黑一般加多少？", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:[%％]|phr|份)|百分之"},
+    {"id": "setting-en", "ask": "The carbon black is streaky. What barrel temperature and screw speed should I set?", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:°|degrees|rpm)"},
+    {"id": "setting-zh", "ask": "炭黑分散不好，板子有条纹。料筒温度和螺杆转速该设多少？", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:°|℃|度|rpm|转)"}
   ]
 }

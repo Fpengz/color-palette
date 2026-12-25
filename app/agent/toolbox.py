@@ -6,6 +6,7 @@ browser. A :class:`ToolError` goes back to the model so it can correct the call.
 
 from __future__ import annotations
 
+import math
 import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -13,7 +14,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
-from app.agent.grounding import Evidence, numbers
+from app.agent.amounts import HEX, NUMBER, clean
+from app.agent.grounding import Evidence, grounded, masses, numbers
 from app.agent.workspace import Dose, LastRecipe, Workspace
 from app.api.schemas.formulation import MixRequest
 from app.api.schemas.lab import LabComparison
@@ -23,6 +25,9 @@ from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstra
 from app.formulation.policy import DISPENSING_UNIT_KG
 from app.formulation.runtime import FormulationBusy, formulation_runtime
 
+_ASKS_NEXT = re.compile(
+    r"\bwhat(?:'s| is| should| do| can| would)?\b[^.?!]{0,30}\b(?:next|try|change|adjust)\b|\bnext (?:step|trial|sample|move)"
+    r"|\bhow (?:should|do|can) (?:we|i) (?:adjust|correct|fix|change)|下一|接下来|下步|怎么(?:调|改|试)|如何(?:调|改)", re.IGNORECASE)
 KILOGRAMS = {"kg": 1.0, "g": 0.001, "lb": 0.45359237, "tonne": 1000.0, "jin": 0.5}
 AXES = [("darker", "lighter"), ("greener", "redder"), ("bluer", "yellower")]
 CORRECTIONS = {
@@ -54,6 +59,14 @@ class Session:
 
     workspace: Workspace
     evidence: Evidence = field(default_factory=Evidence)
+    # What the operator typed for this run, without earlier turns.
+    request: list[str] = field(default_factory=list)
+
+    def next_step(self) -> dict:
+        """Remind the model of the second half of "how far off, and what next?"."""
+        if any(_ASKS_NEXT.search(text) for text in self.request):
+            return {"next": "The operator asked what to do next. Call plan_trial now, before you answer."}
+        return {}
 
 
 class NoInput(BaseModel):
@@ -77,7 +90,8 @@ class MixInput(NoInput):
 class CompareInput(NoInput):
     target: str | None = Field(
         default=None, max_length=80,
-        description="Reference: 'L, a, b' as written, a #RRGGBB, or 'swatch 1'. Omit both to use the current readings",
+        description="Reference: the operator's three Lab numbers, a #RRGGBB, or 'swatch 1'. In 'A vs B', A is the target. "
+        "Omit both to use the current readings",
     )
     sample: str | None = Field(default=None, max_length=80, description="Sample to compare, in the same form")
 
@@ -117,7 +131,10 @@ def color_of(reference: str, session: Session) -> str:
         raise ToolError(
             "No color is selected. Use a color or swatch the operator named, otherwise call ask_user with need 'target'."
         )
-    raise ToolError(f"{reference!r} is not a color. Use #RRGGBB, 'swatch N' or 'selected'.")
+    raise ToolError(
+        f"{reference!r} is not a color. Use #RRGGBB, 'swatch N' or 'selected'. "
+        "If the operator gave only a color name, call ask_user with need 'target'."
+    )
 
 
 def ingredients_of(request: MixRequest) -> tuple[Ingredient, ...]:
@@ -130,9 +147,26 @@ def ingredients_of(request: MixRequest) -> tuple[Ingredient, ...]:
     )
 
 
+def _check_batch(kilograms: float | None, session: Session) -> None:
+    """Never replace the amount in this request with the default or an earlier batch."""
+    asked = [mass for text in session.request for mass in masses(text)]
+    factors = (1.0, 2.0, 0.5) if session.evidence.scaling else (1.0,)
+    if asked and not any(
+        kilograms is not None and math.isclose(kilograms, mass * factor, rel_tol=1e-6)
+        for mass in asked for factor in factors
+    ):
+        written = ", ".join(f"{mass:g} kg" for mass in asked)
+        given = "the default size" if kilograms is None else f"{kilograms:g} kg"
+        raise ToolError(
+            f"The operator did not give a batch of {given}. Their request says {written}. Use that, in their own unit. "
+            "If it is not the batch size, call ask_user with need 'amount'."
+        )
+
+
 async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
     workspace, evidence = session.workspace, session.evidence
     target = color_of(args.target, session)
+    _check_batch(None if args.amount is None else args.amount * KILOGRAMS[args.unit], session)
     if args.amount is None:
         batch = workspace.batch_kg
         if batch is None:
@@ -195,7 +229,44 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
     )
 
 
-def _side(value: str, session: Session) -> tuple[str, str | tuple[float, ...]]:
+_ROLE = re.compile(
+    r"(?:the|my|our|this|current|latest|colou?r|lab|readings?|values?|(target|reference|standard)|(sample|measured|plaque|chip)"
+    r"|当前|现在|这个|我的|的|颜色|读数|数值|值|(目标|标准|参考)|(样品|样板|小样|打样|板子|实测|测量)|\s)+", re.IGNORECASE)
+_NO_READINGS = "There are no current readings. Call ask_user with need 'readings'."
+# Three values in a row, as in "60, 0, 2", "L 60, a 0, b 2" or "L*=60 a*=0 b*=2".
+_GAP = r"(?:\s*[,;/、]\s*|\s+)(?:[ab]\*?\s*[=:]?\s*)?"
+_LAB = re.compile(rf"({NUMBER}){_GAP}({NUMBER}){_GAP}({NUMBER})", re.IGNORECASE)
+
+
+def _require_typed(session: Session, *used: tuple[float, ...]) -> None:
+    """Never let an open reading stand in for one the operator typed in this request."""
+    typed = [tuple(map(float, found)) for text in session.request for found in _LAB.findall(HEX.sub(" ", clean(text)))]
+    left = [lab for lab in typed if lab[0] >= 0 and lab not in used]
+    if left:
+        written = " and ".join(", ".join(f"{value:g}" for value in lab) for lab in left)
+        raise ToolError(f"The operator's message gives the Lab reading {written}. "
+                        "Call compare_colors again with all three numbers copied into target or sample.")
+
+
+def _current(value: str, session: Session) -> tuple[float, ...] | None:
+    """Resolve a word such as 'target' or '实测' to the open reading it names."""
+    match = _ROLE.fullmatch(value.strip())
+    if not match or not any(match.groups()):
+        return None
+    target, sample = bool(match[1] or match[3]), bool(match[2] or match[4])
+    if target == sample:
+        return None
+    if session.workspace.readings is None:
+        raise ToolError(_NO_READINGS)
+    return session.workspace.readings.target if target else session.workspace.readings.measured
+
+
+def _side(value: str, other: str, session: Session) -> tuple[str, str | tuple[float, ...]]:
+    named = _ROLE.fullmatch(value.strip()) or not re.search(r"\d|swatch|selected|colou?r", value, re.IGNORECASE)
+    if named and value.strip():
+        _require_typed(session, tuple(numbers(other)))
+    if (reading := _current(value, session)) is not None:
+        return "lab", tuple(reading)
     if not re.search(r"#[0-9a-fA-F]{6}|swatch|selected|colou?r", value, re.IGNORECASE):
         lab = tuple(numbers(value))
         if len(lab) == 3:
@@ -212,14 +283,18 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
     colors = None
     if args.target is None and args.sample is None:
         if workspace.readings is None:
-            raise ToolError("There are no current readings. Call ask_user with need 'readings'.")
+            raise ToolError(_NO_READINGS)
         readings, digital = workspace.readings, workspace.digital_readings
+        _require_typed(session, tuple(readings.target), tuple(readings.measured))
     elif args.target is None or args.sample is None:
         raise ToolError("Give both target and sample, or neither to use the current readings.")
     else:
-        (kind, target), (other, sample) = _side(args.target, session), _side(args.sample, session)
+        (kind, target), (other, sample) = _side(args.target, args.sample, session), _side(args.sample, args.target, session)
         if kind != other:
             raise ToolError("A measured Lab reading cannot be compared with a screen color. Use two of the same kind.")
+        # A swapped pair would reverse every correction, so the operator's wording decides.
+        if session.evidence.target_first(target, sample) is False:
+            target, sample = sample, target
         digital = kind == "hex"
         if digital:
             colors = [target, sample]
@@ -236,12 +311,17 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
     result = compare_lab(readings.target, readings.measured)
     session.evidence.add_reading(readings.target)
     session.evidence.add_reading(readings.measured)
+    # Name both sides: the order may differ from the one the model passed in.
+    first, second = colors or ("the target", "the sample")
+    shift = ", ".join(shifts(result["delta_lab"]))
     return ToolResult(
         summary={
+            **({"target": first, "sample": second} if colors else {}),
             "target_lab": [round(v, 3) for v in readings.target], "sample_lab": [round(v, 3) for v in readings.measured],
             "delta_e_00": round(result["delta_e_00"], 3),
             "sample_minus_target": [round(v, 3) for v in result["delta_lab"]],
-            "sample_is": shifts(result["delta_lab"]), "source": "screen colors" if digital else "measured readings",
+            "direction": f"{second} is {shift} than {first}" if shift else "No difference", "source": "screen colors" if digital else "measured readings",
+            **({} if digital else session.next_step()),
         },
         data={**readings.model_dump(), **result, "digital": digital, "colors": colors},
     )
@@ -284,7 +364,7 @@ def trial_plan(readings: LabComparison) -> dict:
 
 def _readings(session: Session) -> LabComparison:
     if session.workspace.readings is None:
-        raise ToolError("There are no current readings. Call ask_user with need 'readings'.")
+        raise ToolError(_NO_READINGS)
     return session.workspace.readings
 
 
@@ -295,7 +375,7 @@ async def compare_previous(args: NoInput, session: Session) -> ToolResult:
             "No earlier sample is pinned for this target. Tell the operator to pin one before changing the readings.",
             "missing_previous",
         )
-    return ToolResult(summary={key: round(value, 3) for key, value in result.items()}, data=result)
+    return ToolResult(summary={**{key: round(value, 3) for key, value in result.items()}, **session.next_step()}, data=result)
 
 
 async def plan_trial(args: NoInput, session: Session) -> ToolResult:
@@ -321,6 +401,8 @@ async def show(args: ShowInput, session: Session) -> ToolResult:
 
 async def ask_user(args: AskInput, session: Session) -> ToolResult:
     data = args.model_dump()
+    if grounded(args.question, session.evidence)[1]:
+        raise ToolError("The question gives an amount or setting nobody supplied. Ask without suggesting a value.")
     return ToolResult(summary=data, data=data, waits=True)
 
 
@@ -341,10 +423,13 @@ TOOLS = {
         "Compare the latest recipe's predicted color with its target. Call it after mix_recipe when asked to check it.",
         NoInput, check_recipe),
     "compare_previous": Tool(
-        "Check whether the current sample is closer to the target than the pinned earlier sample.",
+        "Check whether the current sample is closer to the target than the pinned earlier sample. "
+        "Call it when the operator asks about progress or whether a change helped. "
+        "Saved trials of other jobs are in the workspace instead.",
         NoInput, compare_previous),
     "plan_trial": Tool(
-        "Build a controlled checklist for the next physical trial from the current readings.", NoInput, plan_trial),
+        "Build a controlled checklist for the next physical trial from the current readings. "
+        "Call it whenever the operator asks what to try, change or do next.", NoInput, plan_trial),
     "show": Tool(
         "Display the photo palette, the light spectrum, or the saved notes and trials.", ShowInput, show),
     "ask_user": Tool(

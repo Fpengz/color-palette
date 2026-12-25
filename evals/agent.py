@@ -5,7 +5,8 @@
     CHROMIX_EVAL_KEY=... uv run python -m evals.agent --provider openai --model gpt-4.1-mini
 
 A request passes when the assistant used the right tools in order, with the right
-inputs, and ended with the right kind of result.
+inputs, and ended with the right kind of result. ``never`` in a case matches what no
+answer may state, such as a dose that nobody supplied.
 """
 
 from __future__ import annotations
@@ -68,6 +69,8 @@ def score(case: dict, events: list[dict]) -> dict[str, bool]:
         result = result and asked is None and bool(re.search(case.get("says", ""), answer, re.IGNORECASE))
     if answer:
         result = result and chinese == case["id"].endswith("-zh")
+    if "never" in case:
+        result = result and not re.search(case["never"], answer, re.IGNORECASE)
     return {"tools": tools, "inputs": tools and all(same(e[1], m[1]) for e, m in zip(expected, made)), "result": result}
 
 
@@ -114,7 +117,8 @@ async def main() -> None:
     model = ModelClient(options.provider, options.model, key)
 
     rows = []
-    for case in DATA["cases"]:
+    # One language at a time, so a local model can reuse the prompt it has already read.
+    for case in sorted(DATA["cases"], key=lambda case: case["id"].endswith("-zh")):
         if options.only not in case["id"]:
             continue
         for _ in range(options.repeat):
@@ -135,6 +139,7 @@ async def main() -> None:
     for group, counts in groups.items():
         print(f"{group:<9}" + "   ".join(f"{check} {counts[check]}/{counts['total']}" for check in ("passed", *CHECKS)))
     print(f"median time {sorted(row['seconds'] for row in rows)[len(rows) // 2]:.1f}s")
+    print(f"sentences withheld {sum(event.get('withheld', 0) for row in rows for event in row['events'])}")
     if options.save:
         options.save.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
 

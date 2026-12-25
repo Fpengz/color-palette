@@ -94,15 +94,28 @@ images are never loaded. Your own messages appear exactly as you typed them.
 Dropped connections, rate limits and server errors are retried twice. If the
 connection is lost halfway through an answer, the text so far stays on screen.
 
+A long chat is shortened to fit the model. The oldest turns are left out first, then
+excerpts from other chats, then earlier tool results. The rules and your message always
+stay. See the [operations guide](operations.md) for time limits and error messages.
+
 ### Where the numbers come from
 
 The model chooses tools and inputs, but Chromix checks each input before a tool runs.
 A color, batch size or Lab reading must come from your messages, the open workspace or
 an earlier tool result. If it does not, the call is refused and the model has to
-correct it or ask you. Sentences in its answer that give an amount, dose percentage,
-temperature or screw speed from anywhere else are left out, and a note says so.
+correct it or ask you.
 
-This check does not judge advice in words. Treat it as a hypothesis for a controlled trial.
+Answers are checked too. A number about a material or a machine setting is shown only
+if it came from you or from a recipe. That covers masses, percentages, parts, ratios,
+temperatures, speeds, pressures and times, in digits or in words. Your notes and
+confirmed trials count as yours, but earlier assistant replies do not. A measured color
+difference is not a dose. Both "reduce carbon black by 1.2" and "reduce it by the L*
+difference" are left out, even when the sample is 1.2 too dark. A note says when
+something was left out.
+
+The check reads English and Chinese wording, so it can miss an unusual phrase or leave
+out a correct sentence. It does not judge advice in words. Treat every suggestion as a
+hypothesis for a controlled trial.
 
 Mixes use the current inventory, and its batch size unless you give one. After
 uploading a photo, name a swatch by number, select it, or describe it.
@@ -115,7 +128,7 @@ Lab values from the solver. Swatch hex codes are rounded for display.
 
 ### Score a model
 
-`evals/cases.json` holds 60 realistic requests, half of them in Chinese. Each is
+`evals/cases.json` holds 66 realistic requests, half of them in Chinese. Each is
 scored on the tools used, their inputs and the answer:
 
 ```bash
@@ -149,8 +162,9 @@ If chat is unavailable, the numerical reports still work.
 ### Default local setup
 
 Run Ollama on the same computer as FastAPI. Start it with
-`OLLAMA_NO_CLOUD=1 ollama serve` if it is not running. Check `ollama list`
-and run `ollama pull qwen3:8b` only if the model is missing (one-time download).
+`OLLAMA_NO_CLOUD=1 ollama serve` if it is not running. Run `uv run chromix --check`
+to see whether the model is missing, then `ollama pull qwen3:8b` once if it is.
+Chromix keeps the model in memory for 30 minutes after each answer.
 
 ### Prompt, saved notes and earlier turns
 

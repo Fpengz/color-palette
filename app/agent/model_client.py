@@ -17,6 +17,7 @@ ENDPOINTS = {
     "openrouter": "https://openrouter.ai/api/v1/chat/completions",
 }
 LOCAL = {"ollama", "lmstudio"}
+REPLY_TOKENS = 900
 
 
 class ModelUnavailable(Exception):
@@ -51,8 +52,10 @@ class Reply:
     truncated: bool = False
 
 
-def _raise_for_status(response: httpx.Response) -> None:
+def _raise_for_status(response: httpx.Response, provider: str) -> None:
     status = response.status_code
+    if status == 404 and provider == "ollama":
+        raise ModelUnavailable("model_missing")
     if status in (401, 403):
         raise ModelUnavailable("model_key")
     if status in (400, 404, 422):
@@ -117,6 +120,20 @@ class ModelClient:
         if self.provider not in LOCAL and not re.fullmatch(r"[!-~]{1,4096}", self.key):
             raise ModelUnavailable("model_key")
 
+    @property
+    def local(self) -> bool:
+        return self.provider in LOCAL
+
+    @property
+    def context(self) -> int:
+        """Tokens one request may use, including the reply. Ollama drops the start of anything longer."""
+        return 8192 if self.local else 32_000
+
+    @property
+    def patience(self) -> float:
+        """Seconds one model turn may take. A computer without a fast GPU reads a long prompt slowly."""
+        return 600 if self.local else 180
+
     def _request(self, messages: list[dict], tools: list[dict], limit: int) -> tuple[dict, dict]:
         """Translate the neutral conversation into the provider's request."""
         native = self.provider == "ollama"
@@ -140,7 +157,9 @@ class ModelClient:
             body["tools"] = tools
         headers = {}
         if native:
-            body["options"] = {"temperature": 0.2, "num_predict": limit, "num_ctx": 8192}
+            body["options"] = {"temperature": 0.2, "num_predict": limit, "num_ctx": self.context}
+            # Reloading a model takes far longer than answering, so keep it between questions.
+            body["keep_alive"] = "30m"
             if self.model.startswith("qwen3"):
                 body["think"] = False
             return body, headers
@@ -154,16 +173,18 @@ class ModelClient:
         return body, headers
 
     async def stream(
-        self, client: httpx.AsyncClient, messages: list[dict], tools: list[dict], limit: int = 900,
+        self, client: httpx.AsyncClient, messages: list[dict], tools: list[dict], limit: int = REPLY_TOKENS,
     ) -> AsyncIterator[str | Reply]:
         """Yield text as it arrives, then one :class:`Reply` with any tool calls."""
         body, headers = self._request(messages, tools, limit)
         read = self._read_ollama if self.provider == "ollama" else self._read_events
         try:
             async with client.stream("POST", ENDPOINTS[self.provider], json=body, headers=headers) as response:
-                _raise_for_status(response)
+                _raise_for_status(response, self.provider)
                 async for item in read(response):
                     yield item
+        except httpx.ConnectError as exc:
+            raise ModelBusy("model_offline" if self.local else "model_unavailable") from exc
         except httpx.HTTPError as exc:
             raise ModelBusy from exc
         except (ValueError, KeyError, TypeError, AttributeError) as exc:

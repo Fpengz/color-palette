@@ -4,6 +4,7 @@ import json
 
 import httpx
 
+from app.agent.grounding import Evidence, grounded
 from app.agent.model_client import ModelClient, ModelUnavailable
 from app.agent.tools import DESCRIPTIONS, Action, execute, tool_reply, tool_specs
 from app.color import compare_lab
@@ -84,6 +85,13 @@ async def ask_operator_assistant(
             )},
             *messages,
         ]
+    evidence = Evidence()
+    for reading in filter(None, (target, measured, previous)):
+        evidence.add_reading(reading)
+    evidence.add_text(memory)
+    for message in messages:
+        if message["role"] == "user":
+            evidence.add_text(message["content"], operator=True)
     results = {}
     if action:
         results[action] = execute(action, context, previous)
@@ -114,7 +122,11 @@ async def ask_operator_assistant(
                     answer = message.get("content")
                     if not isinstance(answer, str) or not answer.strip() or len(answer) > 3000:
                         raise ModelUnavailable
-                    return {"answer": answer.strip()}
+                    answer, withheld = grounded(answer, evidence)
+                    if not answer:
+                        # Nothing supported was left, so give the calculated plan instead.
+                        return tool_reply({"plan_trial": execute("plan_trial", context, previous)}, locale)
+                    return {"answer": answer, **({"withheld": withheld} if withheld else {})}
                 conversation.append({"role": "assistant", "content": "", "tool_calls": calls})
                 offered = {spec["function"]["name"] for spec in tools}
                 for call in calls:
@@ -168,6 +180,11 @@ async def summarize_trial(
             text = data["message"]["content"]
             if not isinstance(text, str) or not text.strip():
                 raise ModelUnavailable
-            return "" if text.strip() == "NONE" else text.strip()[:300]
+            # A confirmed entry counts as the operator's own words, so it may not add an amount.
+            evidence = Evidence()
+            for note in notes:
+                evidence.add_text(note)
+            entry, _ = grounded(text, evidence)
+            return "" if entry == "NONE" else entry[:300]
     except (httpx.HTTPError, KeyError, TypeError, ValueError) as exc:
         raise ModelUnavailable from exc
