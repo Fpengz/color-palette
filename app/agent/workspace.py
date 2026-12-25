@@ -25,6 +25,8 @@ class Palette(BaseModel):
     selected: HexColor | None = None
     file_name: ShortText = ""
     caption: ShortText = ""
+    warnings: list[Literal["neutral_background_dominant", "clipped_pixels", "transparent_pixels"]] = Field(
+        default_factory=list, max_length=3)
 
 
 class Dose(BaseModel):
@@ -80,7 +82,7 @@ class Workspace(BaseModel):
                     for number, color in enumerate(self.palette.colors, 1)
                 ],
                 "selected": self.palette.selected, "photo": self.palette.file_name,
-                "photo_description": self.palette.caption,
+                "photo_description": self.palette.caption, "photo_problems": self.palette.warnings,
             }
         view["materials_in_inventory"] = len(self.inventory)
         view["default_batch_kg"] = self.batch_kg

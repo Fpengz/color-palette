@@ -11,6 +11,7 @@ from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstra
 from app.formulation.runtime import (
     FORMULATION_SLOTS,
     FormulationBusy,
+    FormulationTimeout,
     formulation_runtime,
 )
 
@@ -56,6 +57,8 @@ async def mix(request: MixRequest) -> dict:
             "outcome": "success",
             "duration_ms": round((time.perf_counter() - started) * 1000, 2),
             "queue_slots": FORMULATION_SLOTS,
+            "queue_depth": formulation_runtime.waiting,
+            "runtime_mode": formulation_runtime.pool_state,
         }
         return result
     except FormulationBusy as exc:
@@ -67,6 +70,18 @@ async def mix(request: MixRequest) -> dict:
                 started,
                 "formulation_busy",
                 {"queued": exc.queued},
+            ),
+            headers={"Retry-After": "5"},
+        ) from exc
+    except FormulationTimeout as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=failure_detail(
+                "formulation_timeout",
+                str(exc),
+                started,
+                "formulation_timeout",
+                {"timeout_seconds": formulation_runtime.timeout_seconds},
             ),
             headers={"Retry-After": "5"},
         ) from exc

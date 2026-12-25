@@ -475,5 +475,9 @@
   "queuedMessages": "{count} 条待发送",
   "fileAdded": "我已添加你需要的文件。",
   "doseWithheld": "回答中有一部分给出了未经工具计算的用量或设定值，已省略。",
-  "agentPartial": "回答不完整，可以让我继续。"
+  "agentPartial": "回答不完整，可以让我继续。",
+  "photo_neutral_background_dominant": "这张照片大部分像是背景。请框选产品区域，颜色会更准。",
+  "photo_clipped_pixels": "照片有过亮或过暗的部分，颜色读不准。请避开反光和深阴影重拍。",
+  "photo_transparent_pixels": "图片大部分是透明的，请确认产品本身清晰可见。",
+  "error_formulation_timeout": "配方计算时间过长。请减少材料种类，或重新发送。"
 }

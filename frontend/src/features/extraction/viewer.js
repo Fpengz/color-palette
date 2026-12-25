@@ -2,6 +2,7 @@ import { imageBoundsFor, selectionPointFor, roiFromSelection } from "./target-wo
 import { targetWorkflow, setTarget, updateCalculateState } from "./target.js";
 import { responseError } from "../../api/client.js";
 import { $ } from "../../components/dom.js";
+import { showPhotoWarnings } from "../workspace/cards.js";
 import { t, currentLocale } from "../../i18n/index.js";
 
 let imageTask = 0;
@@ -123,18 +124,20 @@ function imageMetaText(data, source) {
   return `${data.original_width} × ${data.original_height} · ${sourceLabel} · ${palette.analyzed_pixels.toLocaleString(currentLocale === "zh" ? "zh-CN" : "en-US")} ${t("pixels")}`;
 }
 
-function updateImageMeta(data) {
-  const source = data.source === "roi" ? "roi" : "full_frame";
-  $("#imageMeta").textContent = imageMetaText(data, source);
+function describePalette(source) {
+  const { capture_quality: quality } = source === "roi" ? currentExtraction : currentExtraction.full_frame;
+  $("#imageMeta").textContent = imageMetaText(currentExtraction, source);
   $("#selectionHelp").textContent = source === "roi" ? t("regionHelp") : t("fullFrameHelp");
+  $("#photoWarnings").replaceChildren();
+  // Extractions saved in older chats have no quality report.
+  showPhotoWarnings($("#photoWarnings"), quality?.warnings || []);
 }
 
 export function showPalette(source) {
   if (!currentExtraction) return;
   const palette = source === "roi" ? currentExtraction.palette : currentExtraction.full_frame.palette;
   renderPalette(palette, source);
-  $("#imageMeta").textContent = imageMetaText(currentExtraction, source);
-  $("#selectionHelp").textContent = source === "roi" ? t("regionHelp") : t("fullFrameHelp");
+  describePalette(source);
 }
 
 async function analyzeImage(file, roi = null) {
@@ -144,6 +147,7 @@ async function analyzeImage(file, roi = null) {
   $("#swatches").replaceChildren();
   $("#useImage").disabled = true;
   $("#imageMeta").textContent = "…";
+  $("#photoWarnings").replaceChildren();
   const task = ++imageTask;
   imageInput.value = "";
   currentFile = file;
@@ -176,7 +180,7 @@ async function analyzeImage(file, roi = null) {
     $("#useImage").disabled = false;
     currentExtraction = data;
     renderPalette(data.palette, data.source);
-    updateImageMeta(data);
+    describePalette(data.source);
     fullFramePalette.disabled = false;
     selectRegion.disabled = false;
   } catch (error) {
@@ -224,6 +228,7 @@ export function loadViewer(viewer, target) {
   $("#swatches").replaceChildren();
   $("#imageMeta").textContent = t("awaitingImage");
   $("#selectionHelp").textContent = t("selectionHelp");
+  $("#photoWarnings").replaceChildren();
   if (currentExtraction) showPalette(viewer.source);
   setTarget(target?.hex || "#D8503F", null, target?.source || "manual");
   if (!target) {

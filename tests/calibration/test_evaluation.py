@@ -115,3 +115,10 @@ def test_first_shot_rate_excludes_later_shots_and_reports_tolerance_buckets() ->
     assert report.first_shot_sample_count == 2
     assert report.first_shot_pass_rate == pytest.approx(0.5)
     assert report.first_shot_pass_rate_by_tolerance == {"2": pytest.approx(0.5)}
+
+
+def test_observations_reject_malformed_measurement_metadata() -> None:
+    with pytest.raises(ValueError, match="timezone"):
+        replace(observation(1, "lot-a", "family-a", 0.5), timestamp="2026-08-01T00:00:00")
+    with pytest.raises(ValueError, match="negative"):
+        replace(observation(1, "lot-a", "family-a", 0.5), recipe_cost=-1)

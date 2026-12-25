@@ -9,6 +9,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.protection import LocalOnly
 from app.api.routes import agent, extraction, formulation, lab, models, records
+from app.formulation.runtime import formulation_runtime
 
 BASE_DIR = Path(__file__).resolve().parent
 
@@ -38,4 +39,4 @@ def shade_records() -> FileResponse:
 
 @app.get("/api/health")
 def health() -> dict:
-    return {"status": "ok", "service": "chromix"}
+    return {"status": "ok", "service": "chromix", "formulation": formulation_runtime.snapshot()}

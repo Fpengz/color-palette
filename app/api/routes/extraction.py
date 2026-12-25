@@ -36,7 +36,8 @@ def validate_target(target: TargetMeasurement) -> dict:
     return {
         "status": "accepted",
         "source": target.source,
-        "calibration_status": "pending",
+        "calibration_status": "uncalibrated" if target.source == "hex" else "pending",
+        "calibration_reason_code": "digital_target_only" if target.source == "hex" else "calibration_unconfigured",
         "target": target.model_dump(mode="json"),
         "disclaimer": "Target metadata is validated; production use still requires a validated material calibration.",
     }

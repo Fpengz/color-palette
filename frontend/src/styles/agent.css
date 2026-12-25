@@ -340,3 +340,4 @@ dialog .lab-assistant { padding:20px; margin:0; }
 .product-ingredient span:nth-child(2) { text-align:center; color:var(--ink); font-weight:600; }
 .product-ingredient span:last-child { text-align:right; }
 .products .product-grid>small { color:var(--muted); }
+.photo-warning { display: block; margin-top: 6px; color: #8a5a00; line-height: 1.45; }

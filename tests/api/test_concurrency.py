@@ -9,6 +9,7 @@ import subprocess
 import sys
 import time
 
+import anyio
 import pytest
 from fastapi.testclient import TestClient
 
@@ -16,9 +17,11 @@ from app import main
 from app.color import parse_hex
 from app.color.extraction import ImageAnalysisError
 from app.errors import CodedError
-from app.formulation import Ingredient, RecipeConstraints, optimize_recipe
+from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints, optimize_recipe
 from app.formulation.runtime import (
     FORMULATION_SLOTS,
+    FormulationRuntime,
+    FormulationTimeout,
     formulation_runtime,
 )
 
@@ -57,6 +60,8 @@ def test_waiting_counter_is_released_after_a_request() -> None:
     before = formulation_runtime.waiting
 
     assert client.post("/api/mix", json=REQUEST).status_code == 200
+    telemetry = client.post("/api/mix", json=REQUEST).json()["telemetry"]
+    assert telemetry["runtime_mode"] in {"process_pool", "thread_fallback", "not_started"}
     assert client.post("/api/mix", json={**REQUEST, "batch_kg": 1_000_000}).status_code == 400
 
     # A leak here would eventually wedge the endpoint at a permanent 503.
@@ -147,3 +152,39 @@ def _is_alive(pid: int) -> bool:
     except ProcessLookupError:
         return False
     return True
+
+
+def test_formulation_runtime_times_out_and_releases_admission(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = FormulationRuntime(slots=1, queue_limit=1, timeout_seconds=0.01)
+
+    async def delayed_run(request: object) -> object:
+        await anyio.sleep(0.05)
+        return request
+
+    monkeypatch.setattr(runtime, "_run", delayed_run)
+
+    with pytest.raises(FormulationTimeout, match="time limit"):
+        anyio.run(
+            runtime.solve,
+            DigitalFormulationRequest("#123456", 1, ()),
+        )
+    assert runtime.waiting == 0
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="reads process ids with POSIX signals")
+def test_a_solve_that_runs_too_long_is_stopped_with_its_worker(monkeypatch: pytest.MonkeyPatch) -> None:
+    runtime = FormulationRuntime(slots=1, timeout_seconds=0.2)
+    pool = runtime._pool_or_none()
+    worker = pool.submit(os.getpid).result()
+    pool.submit(time.sleep, 60)
+
+    async def solve_behind_a_stuck_worker() -> None:
+        await runtime.solve(DigitalFormulationRequest("#123456", 1, ()))
+
+    with pytest.raises(FormulationTimeout):
+        anyio.run(solve_behind_a_stuck_worker)
+    deadline = time.monotonic() + 5
+    while _is_alive(worker) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    assert not _is_alive(worker)
+    runtime.shutdown()

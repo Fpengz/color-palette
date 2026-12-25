@@ -28,7 +28,7 @@ const { resultCard, renderColors, recipeCard, showCaption, paletteCard, spectrum
 function pickColor(hex, colors, source) {
   if (chatRequest) return;
   setTarget(hex, null, source);
-  attached.viewer = { palette: colors, target: hex, source };
+  attached.viewer = { palette: colors, target: hex, source, warnings: attached.viewer?.warnings };
   renderAttachments();
   appendChat("Chromix", t("picked") + " · " + hex);
   conversations.changed(true);
@@ -837,7 +837,7 @@ function renderAttachments() {
 
 function attach(key, value) {
   if (key !== "compare") attached[key] = value;
-  if (key === "viewer") paletteCard(currentFile, value.palette, value.source);
+  if (key === "viewer") paletteCard(currentFile, value.palette, value.source, undefined, value.warnings);
   if (key === "emission") spectrumCard(chatSpectrum);
   if (key === "formula") recipeCard(lastResult);
   conversations.changed(true);
@@ -854,6 +854,7 @@ $("#useImage").onclick = () => {
     source: displayedPaletteSource,
     palette: source.palette.map(({ hex, share }) => [hex, share + "%"]),
     target: targetSelected ? $("#targetHex").value : undefined,
+    warnings: source.capture_quality?.warnings,
   });
 };
 $("#formula").oninput = () => { $("#useMix").disabled = true; };
@@ -1051,10 +1052,11 @@ async function inlineViewer(file, signal) {
     attached.viewer = {
       source: "full_frame",
       palette: palette.map(({ hex, share }) => [hex, share + "%"]),
+      warnings: extraction.capture_quality.warnings,
     };
   }
   if (!attached.viewer) return requestData("viewer", "askPhoto", true);
-  paletteCard(file, attached.viewer.palette, attached.viewer.source);
+  paletteCard(file, attached.viewer.palette, attached.viewer.source, undefined, attached.viewer.warnings);
 }
 
 async function inlineSpectrum(file, request, signal) {
@@ -1247,7 +1249,7 @@ function restoreLog(log) {
         break;
       }
       case "card": {
-        if (row.file) paletteCard(row.file, row.colors, row.source, row.vision);
+        if (row.file) paletteCard(row.file, row.colors, row.source, row.vision, row.warnings);
         else if (row.spectrum) spectrumCard(row.spectrum);
         else {
           const card = resultCard(row.key, row.text);

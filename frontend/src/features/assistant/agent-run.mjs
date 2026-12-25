@@ -73,6 +73,7 @@ export function runWorkspace({
         return { hex, share: percent >= 0 ? percent : null };
       }),
       file_name: (fileName || "").slice(0, 200), caption: (caption || "").slice(0, 200),
+      warnings: viewer.warnings || [],
     };
   }
   if (readings) workspace.readings = { target: readings.target, measured: readings.measured };

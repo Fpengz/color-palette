@@ -12,7 +12,9 @@ client = TestClient(app)
 
 
 def test_health_and_home() -> None:
-    assert client.get("/api/health").json()["status"] == "ok"
+    health = client.get("/api/health").json()
+    assert health["status"] == "ok"
+    assert health["formulation"]["queue_limit"] >= health["formulation"]["slots"]
     assert "CHROMIX" in client.get("/").text
 
 
@@ -40,7 +42,8 @@ def test_target_validation_accepts_explicit_hex_provenance() -> None:
 
     assert response.status_code == 200
     assert response.json()["status"] == "accepted"
-    assert response.json()["calibration_status"] == "pending"
+    assert response.json()["calibration_status"] == "uncalibrated"
+    assert response.json()["calibration_reason_code"] == "digital_target_only"
     assert response.json()["target"]["hex_color"] == "#123456"
 
 

@@ -23,7 +23,7 @@ from app.color import compare_lab, hex_readings, parse_hex
 from app.errors import CodedError
 from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints
 from app.formulation.policy import DISPENSING_UNIT_KG
-from app.formulation.runtime import FormulationBusy, formulation_runtime
+from app.formulation.runtime import FormulationBusy, FormulationTimeout, formulation_runtime
 
 _ASKS_NEXT = re.compile(
     r"\bwhat(?:'s| is| should| do| can| would)?\b[^.?!]{0,30}\b(?:next|try|change|adjust)\b|\bnext (?:step|trial|sample|move)"
@@ -198,6 +198,8 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
         )
     except FormulationBusy as exc:
         raise ToolError("The recipe engine is busy. Try once more.", "formulation_busy", {"queued": exc.queued}) from exc
+    except FormulationTimeout as exc:
+        raise ToolError("The recipe took too long. Tell the operator to try fewer materials.", "formulation_timeout") from exc
     except ValidationError as exc:
         raise ToolError(f"The inventory or batch is not valid: {exc.errors()[0]['msg']}") from exc
     except CodedError as exc:

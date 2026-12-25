@@ -475,5 +475,9 @@
   "queuedMessages": "{count} waiting",
   "fileAdded": "I added the file you asked for.",
   "doseWithheld": "Part of the reply was left out because it gave an amount or setting that no tool calculated.",
-  "agentPartial": "This answer is incomplete. Ask me to continue."
+  "agentPartial": "This answer is incomplete. Ask me to continue.",
+  "photo_neutral_background_dominant": "Most of this photo looks like background. Select the product area for a truer color.",
+  "photo_clipped_pixels": "Parts of this photo are too bright or too dark to read. Retake it without glare or deep shadow.",
+  "photo_transparent_pixels": "Much of this image is transparent. Check that the product itself is visible.",
+  "error_formulation_timeout": "The recipe took too long to calculate. Try fewer materials, or send it again."
 }

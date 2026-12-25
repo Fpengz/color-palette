@@ -4,6 +4,15 @@ import { renderRecipe } from "../../components/components.mjs";
 import { drawSpectrum } from "../spectrum/plot.js";
 import { spectrum } from "../spectrum/spectrum.mjs";
 
+export function showPhotoWarnings(node, warnings) {
+  for (const warning of warnings) {
+    const note = document.createElement("small");
+    note.className = "photo-warning";
+    note.textContent = t("photo_" + warning);
+    node.append(note);
+  }
+}
+
 export function createCards(records, pickColor) {
   function resultCard(key, text) {
     const card = document.createElement("section");
@@ -53,7 +62,7 @@ export function createCards(records, pickColor) {
     card.querySelector("strong").after(label);
   }
 
-  function paletteCard(file, colors, source, vision) {
+  function paletteCard(file, colors, source, vision, warnings = []) {
     const card = resultCard("extractedPalette", "");
     if (file) {
       Object.assign(records.get(card), { file, vision });
@@ -65,6 +74,8 @@ export function createCards(records, pickColor) {
       card.append(img);
     }
     renderColors(card, colors, true, source);
+    records.get(card).warnings = warnings;
+    showPhotoWarnings(card, warnings);
   }
 
   function spectrumCard(raw) {

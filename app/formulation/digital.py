@@ -43,6 +43,7 @@ CALIBRATION_STATUS = "uncalibrated"
 OPTIMIZER_VERSION = "slsqp-refine-rust-screen-v7"
 MAX_RANDOM_STARTS = 18
 EARLY_STOP_DELTA_E = 0.05
+MAX_ALTERNATIVES = 3
 FULL_SEARCH_MAXITER = 350
 # Screening only has to rank active sets, so it converges loosely.
 SCREEN_MAXITER = 60
@@ -402,18 +403,39 @@ def optimize_recipe(
         batch_kg,
     )
     precision = _decimal_places(prepared_constraints.scale)
-    rows = []
-    for ingredient, mass in zip(ingredients, masses, strict=True):
-        fraction = mass / batch_kg
-        rows.append({
-            "name": ingredient.name,
-            "color": ingredient.color.hex,
-            "mass_kg": round(float(mass), precision),
-            "percentage": round(float(fraction * 100), 3),
-            "available_kg": ingredient.available_kg,
-            "cost": round(float(mass) * ingredient.cost_per_kg, 2),
-            "strength": ingredient.strength,
-        })
+
+    def recipe_rows(dispensed: np.ndarray) -> list[dict]:
+        return [
+            {
+                "name": ingredient.name,
+                "color": ingredient.color.hex,
+                "mass_kg": round(float(mass), precision),
+                "percentage": round(float(mass / batch_kg * 100), 3),
+                "available_kg": ingredient.available_kg,
+                "cost": round(float(mass) * ingredient.cost_per_kg, 2),
+                "strength": ingredient.strength,
+            }
+            for ingredient, mass in zip(ingredients, dispensed, strict=True)
+        ]
+
+    rows = recipe_rows(masses)
+    alternatives = []
+    if constraints.color_tolerance_delta_e is not None:
+        # Other recipes the scale can weigh, cheapest first. The chosen one is not repeated.
+        seen = {tuple(np.rint(masses / prepared_constraints.scale).astype(int))}
+        for candidate in sorted(within_tolerance, key=lambda item: (item[3], *color_rank(item))):
+            units = tuple(np.rint(candidate[0] / prepared_constraints.scale).astype(int))
+            if units in seen:
+                continue
+            seen.add(units)
+            option = recipe_rows(candidate[0])
+            alternatives.append({
+                "delta_e": round(candidate[2], 2),
+                "total_cost": round(sum(row["cost"] for row in option), 2),
+                "recipe": option,
+            })
+            if len(alternatives) == MAX_ALTERNATIVES:
+                break
 
     return {
         "target": color_payload(target),
@@ -440,6 +462,7 @@ def optimize_recipe(
         "total_mass_kg": round(sum(row["mass_kg"] for row in rows), precision),
         "total_cost": round(sum(row["cost"] for row in rows), 2),
         "recipe": rows,
+        "alternatives": alternatives,
         "model": "RGB visual interpolation prototype",
         "model_version": MODEL_VERSION,
         "model_semantics": "visual_interpolation_demo",
