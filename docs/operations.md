@@ -75,8 +75,13 @@ crash also records a technical trace, so read the log before sending it to anyon
 
 ## Back up, update and restart
 
-Back up the records daily as described in the [records guide](records-guide.md).
-Assistant chats are stored in the browser and are not part of that backup.
+Back up the records daily to another disk, as described in the
+[records guide](records-guide.md). Chromix also copies the database to `backups/` in the
+records folder before the first change of each day and keeps the last 14 copies. They are on
+the same disk, so they do not replace a backup. If a copy fails, the log says so and saving
+continues.
+
+Assistant chats and the shop setup are stored in the browser and are not part of either copy.
 
 To update, back up the records, stop Chromix with Ctrl+C, replace the code, then run
 `uv sync --no-dev` and the check again. Starting Chromix while an older copy is still running only
