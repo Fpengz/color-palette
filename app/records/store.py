@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import os
 import sqlite3
 from collections.abc import Iterator
@@ -14,7 +15,10 @@ from app.errors import CodedError
 from app.records.models import Decision, JobInput, SampleInput
 from app.records.results import evaluate, missing_information, reading_lab
 
+logger = logging.getLogger("chromix.records")
+
 SCHEMA_VERSION = 1
+DAILY_COPIES = 14
 _SCHEMA = """
 CREATE TABLE jobs (
     id INTEGER PRIMARY KEY,
@@ -52,23 +56,53 @@ def _now() -> str:
     return datetime.now(UTC).isoformat(timespec="seconds")
 
 
+def _connect(path: Path) -> sqlite3.Connection:
+    connection = sqlite3.connect(path, timeout=10, isolation_level=None)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def _version(connection: sqlite3.Connection) -> int:
+    version = connection.execute("PRAGMA user_version").fetchone()[0]
+    if version > SCHEMA_VERSION:
+        raise CodedError("This database needs a newer version of Chromix", code="records_newer_version")
+    return version
+
+
+def _keep_daily_copy(connection: sqlite3.Connection, folder: Path) -> None:
+    """Copy the records before the first change of the day, so a damaged file loses one day at most."""
+    copy = folder / f"chromix-{datetime.now():%Y%m%d}.db"
+    if copy.exists():
+        return
+    try:
+        folder.mkdir(exist_ok=True)
+        partial = copy.with_suffix(".part")
+        partial.write_bytes(connection.serialize())
+        partial.replace(copy)
+        for old in sorted(folder.glob("chromix-????????.db"))[:-DAILY_COPIES]:
+            old.unlink()
+    except OSError:
+        # A full disk must not stop the shop from recording a sample.
+        logger.warning("The daily copy of the records could not be saved")
+
+
 @contextmanager
-def _database() -> Iterator[sqlite3.Connection]:
+def _database(*, write: bool = False) -> Iterator[sqlite3.Connection]:
     """Open one short transaction. It commits on success and rolls back on error."""
     path = database_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    connection = sqlite3.connect(path, timeout=10, isolation_level=None)
+    connection = _connect(path)
     try:
-        connection.row_factory = sqlite3.Row
-        connection.execute("PRAGMA foreign_keys = ON")
-        connection.execute("BEGIN IMMEDIATE")
-        version = connection.execute("PRAGMA user_version").fetchone()[0]
-        if version > SCHEMA_VERSION:
-            raise CodedError("This database needs a newer version of Chromix", code="records_newer_version")
-        if version == 0:
+        # Only a change takes the write lock, so reading never holds up a save.
+        new = _version(connection) == 0
+        connection.execute("BEGIN IMMEDIATE" if write or new else "BEGIN")
+        if _version(connection) == 0:
             for statement in _statements(_SCHEMA):
                 connection.execute(statement)
             connection.execute(f"PRAGMA user_version = {SCHEMA_VERSION}")
+        elif write:
+            _keep_daily_copy(connection, path.parent / "backups")
         yield connection
         connection.execute("COMMIT")
     except BaseException:
@@ -142,18 +176,24 @@ def _job(db: sqlite3.Connection, job_id: int) -> dict:
 
 def list_jobs() -> list[dict]:
     with _database() as db:
-        ids = [row["id"] for row in db.execute("SELECT id FROM jobs ORDER BY id DESC")]
-        jobs = [_job(db, job_id) for job_id in ids]
+        rows = db.execute("""
+            SELECT jobs.*, latest.content AS sample, latest.final_result AS final, COALESCE(latest.number, 0) AS rounds,
+                EXISTS (SELECT 1 FROM samples WHERE job_id = jobs.id AND decision = 'accepted') AS accepted
+            FROM jobs LEFT JOIN samples AS latest ON latest.job_id = jobs.id
+                AND latest.number = (SELECT MAX(number) FROM samples WHERE job_id = jobs.id)
+            ORDER BY jobs.id DESC""").fetchall()
     summaries = []
-    for job in jobs:
-        samples = job["samples"]
-        latest = samples[-1] if samples else None
+    for row in rows:
+        job = JobInput.model_validate_json(row["content"])
+        result = json.loads(row["final"]) if row["final"] else (
+            evaluate(job, SampleInput.model_validate_json(row["sample"])) if row["sample"] else None)
         summaries.append({
-            **{key: job[key] for key in ("id", "code", "customer_code", "color_name", "resin", "tolerance", "formula")},
-            "created_at": job["created_at"],
-            "sample_count": len(samples),
-            "accepted": any(item["decision"] == "accepted" for item in samples),
-            "latest_delta_e": latest["result"]["delta_e"] if latest and latest["result"] else None,
+            "id": row["id"], "created_at": row["created_at"],
+            **job.model_dump(mode="json", include={"code", "customer_code", "color_name", "resin", "tolerance", "formula"}),
+            # Rounds are numbered from 1 and never deleted, so the last number is the count.
+            "sample_count": row["rounds"],
+            "accepted": bool(row["accepted"]),
+            "latest_delta_e": result["delta_e"] if result else None,
         })
     return summaries
 
@@ -165,7 +205,7 @@ def get_job(job_id: int) -> dict:
 
 def create_job(job: JobInput) -> dict:
     now = _now()
-    with _database() as db:
+    with _database(write=True) as db:
         _require_free_code(db, job.code)
         cursor = db.execute(
             "INSERT INTO jobs (code, content, created_at, updated_at) VALUES (?, ?, ?, ?)",
@@ -180,7 +220,7 @@ def _require_free_code(db: sqlite3.Connection, code: str, job_id: int = 0) -> No
 
 
 def update_job(job_id: int, job: JobInput) -> dict:
-    with _database() as db:
+    with _database(write=True) as db:
         _job_row(db, job_id)
         if db.execute("SELECT 1 FROM samples WHERE job_id = ? AND decision IS NOT NULL", (job_id,)).fetchone():
             raise CodedError("This job is locked because a sample was finalized", code="job_locked")
@@ -193,7 +233,7 @@ def update_job(job_id: int, job: JobInput) -> dict:
 
 
 def delete_job(job_id: int) -> None:
-    with _database() as db:
+    with _database(write=True) as db:
         _job_row(db, job_id)
         if db.execute("SELECT 1 FROM samples WHERE job_id = ?", (job_id,)).fetchone():
             raise CodedError("A job with samples cannot be deleted", code="job_has_samples")
@@ -202,7 +242,7 @@ def delete_job(job_id: int) -> None:
 
 def add_sample(job_id: int, sample: SampleInput) -> dict:
     now = _now()
-    with _database() as db:
+    with _database(write=True) as db:
         _job_row(db, job_id)
         number = db.execute(
             "SELECT COALESCE(MAX(number), 0) + 1 FROM samples WHERE job_id = ?", (job_id,)
@@ -222,7 +262,7 @@ def _draft(db: sqlite3.Connection, sample_id: int) -> sqlite3.Row:
 
 
 def update_sample(sample_id: int, sample: SampleInput) -> dict:
-    with _database() as db:
+    with _database(write=True) as db:
         row = _draft(db, sample_id)
         db.execute(
             "UPDATE samples SET content = ?, updated_at = ? WHERE id = ?",
@@ -233,7 +273,7 @@ def update_sample(sample_id: int, sample: SampleInput) -> dict:
 
 def finalize_sample(sample_id: int, decision: Decision) -> dict:
     now = _now()
-    with _database() as db:
+    with _database(write=True) as db:
         row = _draft(db, sample_id)
         job = JobInput.model_validate_json(_job_row(db, row["job_id"])["content"])
         sample = SampleInput.model_validate_json(row["content"])
@@ -250,7 +290,7 @@ def finalize_sample(sample_id: int, decision: Decision) -> dict:
 
 def check() -> None:
     """Raise when the records file cannot be opened, written or trusted."""
-    with _database() as db:
+    with _database(write=True) as db:
         if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
             raise sqlite3.DatabaseError("The records file is damaged")
 

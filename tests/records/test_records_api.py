@@ -158,6 +158,37 @@ def test_backup_restores_every_record(data_folder, monkeypatch, tmp_path_factory
     assert client.get(f"/api/records/jobs/{job['id']}").json() == before
 
 
+def test_a_daily_copy_holds_the_records_from_before_the_first_change(data_folder, monkeypatch) -> None:
+    new_job()
+    folder = data_folder / "backups"
+    assert not folder.exists()  # The file was new, so there was nothing to lose.
+    folder.mkdir()
+    for day in range(10, 26):
+        (folder / f"chromix-202001{day}.db").touch()
+    client.get("/api/records/jobs")
+    assert len(list(folder.iterdir())) == 16  # Reading changes nothing.
+    new_job(code="SECOND")
+    new_job(code="THIRD")
+    copies = sorted(folder.iterdir())
+    assert len(copies) == store.DAILY_COPIES
+    saved = sqlite3.connect(copies[-1])
+    assert [row[0] for row in saved.execute("SELECT code FROM jobs")] == [client.get("/api/records/jobs").json()["jobs"][-1]["code"]]
+    saved.close()
+
+
+def test_a_failed_daily_copy_does_not_stop_a_save(data_folder) -> None:
+    new_job()
+    (data_folder / "backups").write_text("in the way")
+    new_job(code="SECOND")
+    assert len(client.get("/api/records/jobs").json()["jobs"]) == 2
+
+
+def test_reading_does_not_wait_for_a_change_in_progress() -> None:
+    new_job()
+    with store._database(write=True):
+        assert client.get("/api/records/jobs").status_code == 200
+
+
 def test_a_newer_database_is_left_alone(data_folder) -> None:
     new_job()
     with sqlite3.connect(data_folder / "chromix.db") as db:
