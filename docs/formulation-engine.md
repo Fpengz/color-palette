@@ -54,8 +54,8 @@ Every computer runs the same SciPy search, so a recipe does not depend on how Ch
 was installed. SLSQP expects an objective near 1, so the squared color difference is
 scaled down first. Unscaled, most solves stopped early.
 
-Recipes no longer use the Rust crate in `app/native/`. It screened material sets with a
-first-order method that could drop the best one. In one test the recipe then missed by
+An earlier Rust solver screened material sets faster. It was removed because its
+first-order method could drop the best set. In one test the recipe then missed by
 ΔE00 7.0, where the SciPy search matches the target. The price is speed: with twelve
 materials and a minimum dose, a recipe takes a few seconds.
 

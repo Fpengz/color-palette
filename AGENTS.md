@@ -16,7 +16,6 @@ before adding features.
 - `app/records/` stores shade jobs and samples in SQLite, keeps a daily copy, reads reflectance text and calculates results. `app/__main__.py` is the `chromix` launcher and its `--check`.
 - `app/agent/` runs the assistant. `prompt.py` holds its rules, `loop.py` streams model turns and tool calls, `toolbox.py` holds the tools, `grounding.py` ties every number to the operator, workspace or a tool result, `amounts.py` reads doses and machine settings in English and Chinese text for it, `trial_notes.py` drafts trial notes, and `model_client.py` handles providers. Score changes to prompts, tools or models with `evals/`. `app/vision.py` handles local image descriptors and optional captions.
 - `app/logs.py` writes the local log. Log codes, counts and timings, never questions, answers, recipes or keys.
-- `app/native/` holds a Rust solver that recipes no longer use.
 - `example/` holds sample images and materials. `docs/` holds user guides, the roadmap, decisions and protocols.
 
 Keep color science and optimization in domain modules. Routes validate input,
@@ -76,8 +75,8 @@ Preserve process dispatch because threads measured slower than serial execution.
 
 Every recipe comes from the SciPy SLSQP search, so results do not depend on the
 computer. Keep each SLSQP objective near 1, because larger ones stop early. Do not
-use the Rust solver in `app/native/` for recipes. Its first-order method can drop
-the best material set.
+screen material sets with a first-order method. An earlier Rust solver did, and it
+could drop the best set.
 
 ## Coding Style & Naming Conventions
 

@@ -207,7 +207,7 @@ def test_minimum_dose_search_stays_accurate_on_a_full_palette(target: str) -> No
 
 
 def test_screening_keeps_the_set_that_matches() -> None:
-    """Screening with the compiled solver dropped it, so the recipe missed by ΔE00 6.96."""
+    """A faster screening method dropped it, so the recipe missed by ΔE00 6.96."""
     stock = [FULL_PALETTE[index] for index in (0, 1, 3, 5, 7, 8, 10)]
 
     result = optimize_recipe("#B0816F", 100, stock, RecipeConstraints(preferred_ingredient_count=4))
@@ -294,7 +294,7 @@ def test_screening_never_ships_a_screen_only_candidate(monkeypatch: pytest.Monke
     def fake_optimizer(starts: np.ndarray, *args: object) -> list[tuple[np.ndarray, str]]:
         # Screening returns the uniform point and the full solve its last random
         # start, so a screening candidate in the recipe would be visible.
-        screening = args[4] == SCREEN_MAXITER
+        screening = args[2] == SCREEN_MAXITER
         return [(starts[0] if screening else starts[-1], "converged")]
 
     monkeypatch.setattr("app.formulation.digital.optimize_starts", fake_optimizer)

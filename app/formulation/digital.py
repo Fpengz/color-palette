@@ -182,8 +182,6 @@ def optimize_recipe(
             np.asarray(starts, dtype=float),
             lower,
             upper,
-            ingredient_ks,
-            target_lab,
             maxiter,
             loss_and_gradient,
         ):

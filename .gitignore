@@ -11,9 +11,6 @@ dist/
 *.egg-info/
 .DS_Store
 
-# Rust solver, built locally via `python -m app.native`
-app/native/rust/target/
-
 node_modules/
 
 # Separate checkouts made by Claude Code sessions
