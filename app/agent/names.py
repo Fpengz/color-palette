@@ -1,0 +1,52 @@
+"""Put the shop's own material name back where a model translated it.
+
+A small model turns "Ultramarine" into the name of another pigment. The dose beside
+the name tells which material is meant, so the text can carry the name in the stock.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterable
+
+from app.agent.workspace import Dose
+
+_CJK = re.compile(r"[\u4e00-\u9fff]")
+# One name, then its dose: "- **蓝天蓝**：0.0204 公斤" or "暖黄 0.92%". A dose has two decimals or
+# more, or one in grams. A batch size is usually shorter and must not be taken for one.
+_DOSE = re.compile(
+    r"(?P<name>[^\d\s,，、;；:：()（）*|。\-•][^\d,，、;；:：()（）*|。\n]*?)(?P<gap>\s*\**\s*[:：(（]?\s*(?:约|占比)?\s*)"
+    r"(?P<number>\d+\.\d{2,}|\d+\.\d(?=\s*(?:克|g)))\s*(?P<unit>公斤|千克|克|kg|g|[%％])", re.IGNORECASE)
+# Words before the name in a sentence, as in "配方使用天然树脂 95.92%".
+_LEAD = re.compile(r".*(?:使用了?|采用了?|包括|含有?|加入了?|添加了?|少量的?|需要?|以及|和|与|及|是|为)")
+_NOT_A_NAME = re.compile(r"[批配制做样]|生成|总|共|^(?:公斤|千克|克)$")
+
+
+def _matches(dose: Dose, number: str, unit: str) -> bool:
+    if unit in "%％":
+        value = dose.percentage
+    else:
+        value = dose.mass_kg * (1000 if unit.lower() in ("克", "g") else 1)
+    rounding = 0.5 * 10 ** -len(number.partition(".")[2]) + 1e-9
+    return value is not None and abs(float(number) - value) <= rounding
+
+
+def restore_names(text: str, doses: Iterable[Dose]) -> str:
+    """Replace a Chinese name beside a recipe's dose when the stock calls that material something else."""
+    doses = list(doses)
+
+    def restore(match: re.Match) -> str:
+        lead = _LEAD.match(match["name"])
+        start = lead.end() if lead else 0
+        written = match["name"][start:].strip()
+        names = {dose.name for dose in doses if _matches(dose, match["number"], match["unit"])}
+        # Two materials with the same dose cannot be told apart.
+        if len(names) != 1 or not _CJK.search(written) or _NOT_A_NAME.search(written):
+            return match[0]
+        name = names.pop()
+        if written in name or name in match["name"]:
+            return match[0]
+        rest = match[0][len(match["name"]):]
+        return match["name"][:start] + name + rest
+
+    return _DOSE.sub(restore, text)

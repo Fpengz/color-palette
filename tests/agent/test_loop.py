@@ -453,3 +453,11 @@ def test_a_question_about_machine_settings_is_not_led_on(ask, told):
     _, requests = run(ask, [says("I cannot give that setting.")])
     messages = [message["content"] for message in requests[0]["messages"]]
     assert messages[-1] == ask and ("supplier's data sheet" in messages[-2]) is told
+
+
+def test_the_answer_uses_the_name_in_the_stock():
+    mix = calls(("mix_recipe", {"target": "#D8503F", "amount": 5, "unit": "kg"}))
+    recipe = next(e for e in run("用 5 公斤配 #D8503F", [mix, says("请先做小样。")])[0] if e["type"] == "tool_done")["data"]["recipe"]
+    red = next(row for row in recipe if row["name"] == "Red")
+    events, _ = run("用 5 公斤配 #D8503F", [mix, says(f"- 朱砂 {red['mass_kg']:.4f} 公斤\n请先做小样。")], locale="zh")
+    assert events[-1]["answer"].startswith("- Red ") and "朱砂" not in json.dumps(events, ensure_ascii=False)
