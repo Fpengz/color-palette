@@ -248,6 +248,13 @@ def finalize_sample(sample_id: int, decision: Decision) -> dict:
         return _job(db, row["job_id"])
 
 
+def check() -> None:
+    """Raise when the records file cannot be opened, written or trusted."""
+    with _database() as db:
+        if db.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+            raise sqlite3.DatabaseError("The records file is damaged")
+
+
 def backup() -> bytes:
     """Return a consistent copy of the whole database file."""
     with _database() as db:

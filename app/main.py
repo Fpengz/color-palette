@@ -7,6 +7,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
+from app.api.protection import LocalOnly
 from app.api.routes import agent, extraction, formulation, lab, models, records
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -16,6 +17,7 @@ app = FastAPI(
     version="0.1.0",
     description="Shade records, color difference and uncalibrated digital formulation.",
 )
+app.add_middleware(LocalOnly)
 # Records have no login, so refuse other host names. This stops a website from
 # reaching them by pointing its own domain at this computer.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost", "testserver"])

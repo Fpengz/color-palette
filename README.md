@@ -20,6 +20,9 @@ needs an internet connection. Records, spectra and color differences then work o
 
 Use `EN / 中文` in the header to change language.
 
+The assistant also needs a model. Run `uv run chromix --check` to see what is missing, and
+read the [operations guide](docs/operations.md) before daily use.
+
 ## What it does
 
 **Shade records** (`/records`)
@@ -64,6 +67,7 @@ The server accepts requests addressed to this computer only.
 
 - [Records guide (中文)](docs/records-guide.md)
 - [Assistant guide](docs/assistant.md)
+- [Setup, checks, logs and updates](docs/operations.md)
 - [API examples](docs/api.md)
 - [Roadmap and first release](docs/system-improvement-roadmap.md)
 - [Formulation engine](docs/formulation-engine.md)
