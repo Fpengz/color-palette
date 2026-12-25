@@ -20,6 +20,7 @@ import { mayShare, pastChats, recallIntent, references } from "./features/worksp
 import { editChat } from "./features/workspace/edit-chat.js";
 import { renderSources } from "./features/workspace/sources.mjs";
 import { historyController } from "./storage/conversations.mjs";
+import { mayAsk } from "./features/assistant/shop.mjs";
 import { hideMobile, narrow, toggleRail } from "./components/sidebar.js";
 import { renderHistory, mountIcons, renderRecipe, renderContext, setupSearch, updateStep } from "./components/components.mjs";
 import { modelSettings } from "./features/assistant/models.mjs";
@@ -349,7 +350,8 @@ async function submitQuestion(step, file) {
     await answerQuestion(text, step, file, controller);
     if (chatRequest === controller) {
       $("#chatStatus").textContent = "";
-      if (!awaitingInput && !askedTurn && !queue.length) shopQuestion.ask();
+      const rows = snapshotLog().slice([...$("#chatLog").children].indexOf(pending) + 1);
+      if (!awaitingInput && !askedTurn && !queue.length && mayAsk(rows)) shopQuestion.ask();
     }
   } catch (error) {
     if (controller.signal.aborted) return;

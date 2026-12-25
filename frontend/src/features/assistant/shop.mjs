@@ -11,3 +11,9 @@ export function cleanShop(saved) {
 export function nextFact(shop, skipped) {
   return shopFacts.find(item => !shop[item] && !skipped.includes(item));
 }
+
+// Ask only below a finished result, and never on top of another question.
+export function mayAsk(rows) {
+  const last = rows.at(-1);
+  return rows.some(row => row.state === "stepDone") && !(last?.kind === "message" && /[?？]\s*$/.test(last.text));
+}

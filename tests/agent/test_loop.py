@@ -328,6 +328,16 @@ def test_a_shop_fact_must_be_whole_words(question, value, kept):
     assert (kinds(events)[1] == "tool_done") is kept
 
 
+@pytest.mark.parametrize("claim", ["I'll remember that you judge color under D65.", "我已经记住你们用 D65 看色。"])
+def test_a_model_that_only_says_it_saved_something_is_told_to_do_it(claim):
+    events, requests = run("Remember that we always judge color under D65.", [
+        says(claim), calls(("remember_shop", {"item": "light", "value": "D65"})), says("Saved. I'll remember it."),
+    ])
+    reminder = requests[1]["messages"][-1]["content"]
+    assert "Nothing was saved" in reminder and "judge color under D65" in reminder
+    assert "tool_done" in kinds(events) and len(requests) == 3
+
+
 def test_shop_setup_reaches_the_model_only_when_filled_in():
     _, requests = run("Hello", [says("Hi")], workspace={"shop": {"resin": "PP"}})
     sent = json.loads(requests[0]["messages"][1]["content"].split(": ", 1)[1])
@@ -340,3 +350,9 @@ def test_plan_gives_the_model_a_first_correction_in_words():
     _, requests = run("What next?", [calls(("plan_trial", {})), says("Use a little less black.")],
                       workspace={"readings": {"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}})
     assert "too dark" in requests[1]["messages"][-1]["content"]
+
+
+def test_a_question_about_earlier_work_is_sent_back_to_the_saved_trials():
+    _, requests = run("What worked last time?", [calls(("compare_previous", {})), says("A new carbon black lot.")],
+                      workspace={"trials": "Confirmed trial: changed to a new carbon black lot"})
+    assert "answer from trials" in requests[1]["messages"][-1]["content"]

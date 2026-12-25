@@ -353,6 +353,9 @@ def _readings(session: Session) -> LabComparison:
 
 
 async def compare_previous(args: NoInput, session: Session) -> ToolResult:
+    if session.workspace.readings is None and (session.workspace.trials or session.workspace.past_chats):
+        raise ToolError("There are no current readings. If they ask about earlier work, answer from trials and "
+                        "past_chats in the workspace.")
     readings, baseline = _readings(session), session.workspace.baseline
     if baseline is None:
         raise ToolError(
@@ -438,8 +441,8 @@ TOOLS = {
     "show": Tool(
         "Display the photo palette, the light spectrum, or the saved notes and trials.", ShowInput, show),
     "remember_shop": Tool(
-        "Save a lasting fact about the shop, such as the resin it always runs. "
-        "Call it only when the operator says what they usually or always use.", ShopInput, remember_shop),
+        "Save what the shop always uses: its products, resin, process, color meter, light or tolerance. "
+        "Call it when the operator says 'always', 'usually' or 'remember'.", ShopInput, remember_shop),
     "ask_user": Tool(
         "Ask for one missing input and stop. Use it when a photo, spectrum, reading, color or amount is missing "
         "or unclear.", AskInput, ask_user),
