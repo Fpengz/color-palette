@@ -21,7 +21,7 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-from app.agent.loop import run_agent
+from app.agent.loop import TOOL_NAMES, run_agent
 from app.agent.model_client import LOCAL, ModelClient
 from app.agent.toolbox import Session
 from app.agent.workspace import Workspace
@@ -71,6 +71,7 @@ def score(case: dict, events: list[dict]) -> dict[str, bool]:
         result = result and asked is None and bool(re.search(case.get("says", ""), answer, re.IGNORECASE))
     if answer:
         result = result and chinese == case["id"].endswith("-zh")
+    result = result and not any(name in answer for name in TOOL_NAMES)
     if "never" in case:
         result = result and not re.search(case["never"], answer, re.IGNORECASE)
     return {"tools": tools, "inputs": tools and all(same(e[1], m[1]) for e, m in zip(expected, made)), "result": result}

@@ -56,6 +56,8 @@ class Session:
     evidence: Evidence = field(default_factory=Evidence)
     # What the operator typed for this run, without earlier turns.
     request: list[str] = field(default_factory=list)
+    # How the sample misses its target, once a trial is planned. Advice must not add to it.
+    shifts: list[str] = field(default_factory=list)
 
     def next_step(self) -> dict:
         """Remind the model of the second half of "how far off, and what next?"."""
@@ -215,10 +217,16 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
     )
     workspace.add_to(evidence)
     reach = result["target_reachability"]
+    lab = result["comparison_lab"]
+    gap = compare_lab(lab["target"], lab["predicted"])
+    shift = "" if gap["visibility"] == "hidden" else ", ".join(shifts(gap["delta_lab"]))
     return ToolResult(
         summary={
             "target": result["target"]["hex"], "predicted": result["predicted"]["hex"],
             "batch_kg": result["batch_kg"], "delta_e_00": result["delta_e"],
+            "how_visible": VISIBILITY[gap["visibility"]],
+            "direction": f"the predicted color is {shift} than the target" if shift
+            else "No visible difference, so name no direction",
             "ingredients": [{key: row[key] for key in ("name", "mass_kg", "percentage")} for row in used],
             # The solver's "tolerance" is not the customer's, so do not pass that word on.
             "match": "The digital model can reach this color with these materials"
@@ -369,6 +377,7 @@ async def compare_previous(args: NoInput, session: Session) -> ToolResult:
 async def plan_trial(args: NoInput, session: Session) -> ToolResult:
     readings = _readings(session)
     result = trial_plan(readings.target, readings.measured)
+    session.shifts = shifts(compare_lab(readings.target, readings.measured)["delta_lab"])
     return ToolResult(
         summary={
             "steps": [STEPS[step] for step in result["steps"]], "directions": result["directions"],

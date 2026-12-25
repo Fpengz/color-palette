@@ -97,9 +97,15 @@ def test_asking_for_missing_input_ends_the_run():
 
 
 def test_unsupported_dose_is_withheld_from_the_answer():
-    events, _ = run("Why is it dark?", [says("It may be the pigment. Add 5% titanium dioxide. ", "Repeat the reading.")])
+    events, requests = run("Why is it dark?", [
+        says("It may be the pigment. Add 5% titanium dioxide. ", "Repeat the reading."),
+        says("Only a small trial can show the amount."),
+    ])
     assert events[-1]["withheld"] == 1
     assert "5%" not in json.dumps(events, ensure_ascii=False)
+    # The operator should learn why there is no number.
+    assert "only a small trial can show it" in requests[1]["messages"][-1]["content"]
+    assert events[-1]["answer"].endswith("Only a small trial can show the amount.")
 
 
 def test_a_measured_difference_is_not_given_as_a_dose():
@@ -107,17 +113,18 @@ def test_a_measured_difference_is_not_given_as_a_dose():
     events, _ = run(question, [
         calls(("compare_colors", {"target": "28, 0, -0.5", "sample": "26.8, 0.3, 0.6"})),
         says("样品偏暗 1.2。", "炭黑需减少约 1.2 ", "单位以接近目标色。"),
+        says("用量要靠小样确定。"),
     ])
-    assert events[-1]["answer"] == "样品偏暗 1.2。" and events[-1]["withheld"] == 1
-    assert "".join(event["text"] for event in events if event["type"] == "text") == "样品偏暗 1.2。"
+    assert events[-1]["answer"] == "样品偏暗 1.2。\n用量要靠小样确定。" and events[-1]["withheld"] == 1
+    assert "炭黑" not in "".join(event["text"] for event in events if event["type"] == "text")
 
 
 def test_a_new_recipe_supports_its_own_amounts():
     mix = calls(("mix_recipe", {"target": "#D8503F", "amount": 2, "unit": "kg"}))
     row = next(row for row in run("Mix 2 kg of #D8503F", [mix, says("Done.")])[0][1]["data"]["recipe"] if row["name"] == "Red")
     answer = f"Red is {row['mass_kg'] * 1000:g} g, or {row['percentage']:.2f}%."
-    events, _ = run("Mix 2 kg of #D8503F", [mix, says(answer, " Add 7% more red.")])
-    assert events[-1]["answer"] == answer and events[-1]["withheld"] == 1
+    events, _ = run("Mix 2 kg of #D8503F", [mix, says(answer, " Add 7% more red."), says("Try it.")])
+    assert events[-1]["answer"] == answer + "\nTry it." and events[-1]["withheld"] == 1
 
 
 def test_message_sent_during_a_run_is_answered_in_it():
@@ -356,3 +363,43 @@ def test_a_question_about_earlier_work_is_sent_back_to_the_saved_trials():
     _, requests = run("What worked last time?", [calls(("compare_previous", {})), says("A new carbon black lot.")],
                       workspace={"trials": "Confirmed trial: changed to a new carbon black lot"})
     assert "answer from trials" in requests[1]["messages"][-1]["content"]
+
+
+def test_a_recipe_says_which_way_the_prediction_misses():
+    _, requests = run("Mix 1 kg of #0C5A5C", [
+        calls(("mix_recipe", {"target": "#0C5A5C", "amount": 1, "unit": "kg"})), says("Done."),
+    ])
+    result = json.loads(requests[1]["messages"][-1]["content"])
+    target, predicted = (sum(int(result[key][i:i + 2], 16) for i in (1, 3, 5)) for key in ("target", "predicted"))
+    assert ("lighter" if predicted > target else "darker") in result["direction"]
+    assert result["how_visible"]
+
+
+@pytest.mark.parametrize("sentence", ["Call **plan_trial** now. ", "现在请调用plan_trial来安排下一步。"])
+def test_the_operator_never_reads_a_tool_name(sentence):
+    events, _ = run("How do I fix it?", [says("The sample is too dark. ", sentence, "Use less black.")])
+    assert "plan_trial" not in events[-1]["answer"] and "Use less black." in events[-1]["answer"]
+    assert events[-1]["withheld"] == 0
+
+
+def test_advice_given_before_the_plan_is_never_shown():
+    events, _ = run("Target Lab 60, 0, 2, we measured 57.2, 0.8, 4.1. What should we try next?", [
+        calls(("compare_colors", {"target": "60, 0, 2", "sample": "57.2, 0.8, 4.1"})), says("Make it darker."),
+        calls(("plan_trial", {})), says("Use a little less black."),
+    ])
+    assert events[-1]["answer"] == "Use a little less black."
+    assert not any("darker" in event.get("text", "") for event in events)
+
+
+def test_advice_that_would_make_the_color_worse_is_rewritten_once():
+    ask = "Target Lab 60, 0, 2, we measured 57.2, 0.8, 4.1. What should we try next?"
+    measured = calls(("compare_colors", {"target": "60, 0, 2", "sample": "57.2, 0.8, 4.1"}))
+    events, requests = run(ask, [
+        measured, calls(("plan_trial", {})), says("It is easy to see. Add a little black."), says("Use a little less black."),
+    ])
+    assert events[-1]["answer"] == "It is easy to see.\nUse a little less black."
+    assert "already darker" in requests[-1]["messages"][-1]["content"]
+    events, _ = run(ask, [
+        measured, calls(("plan_trial", {})), says("It is easy to see. Add black."), says("Measure again. Add black."),
+    ])
+    assert "Add black" not in json.dumps(events) and events[-1]["type"] == "done"

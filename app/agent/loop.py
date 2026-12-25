@@ -12,6 +12,7 @@ from contextlib import aclosing
 
 import httpx
 
+from app.agent.advice import skips_trial, wrong_way
 from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
 from app.agent.prompt import instructions
@@ -28,10 +29,14 @@ HISTORY_CHARACTERS = 3500
 
 UNFINISHED = "Stop calling tools. Tell the operator briefly what is done and what is still missing."
 
+# "show" is also an ordinary word, so only names like "plan_trial" count.
+TOOL_NAMES = [spec["function"]["name"] for spec in SPECS if "_" in spec["function"]["name"]]
+_INTERNAL = re.compile(rf"(?<![A-Za-z0-9_])(?:{'|'.join(TOOL_NAMES)})(?![A-Za-z0-9_])")
+
 # "Let me check the difference first." with no call after it leaves the operator waiting.
 _PROMISE = re.compile(
     r"\b(?:let me|let's|i(?:'ll| will)|i am going to|i'm going to)\s+(?:now |first )?"
-    r"(?:run|call|use|check|calculate|compute|compare|plan|prepare|look|start|mix|work)\b"
+    r"(?:do|run|call|use|check|calculate|compute|compare|plan|prepare|look|start|mix|work)\b"
     r"|(?:让我|我来|我将|我会|我先)(?:先|来|为您|帮您)*(?:运行|调用|检查|计算|比较|对比|查|安排|准备|开始)", re.IGNORECASE)
 
 _SAVED = re.compile(
@@ -39,20 +44,28 @@ _SAVED = re.compile(
     r"|我?(?:会|已经?|将)(?:为您|帮您)?(?:记住|记下|保存)|已记录", re.IGNORECASE)
 
 
-def _follow_up(text: str, shown: str, owed: str, saved: bool, asked: str) -> str:
+def _follow_up(text: str, shown: str, owed: str, saved: bool, asked: str, withheld: int) -> str:
     """Say what a finished turn still lacks, or nothing when it can stand."""
     if owed:
-        return owed
+        return owed + " The operator has not seen your last answer, so include what still matters from it."
     if text.strip() and not shown.strip():
         return (
-            "The operator saw none of that, because it gave an amount or setting that nobody supplied. "
-            "Answer again without that number."
+            "The operator saw none of that, because it named a tool or gave an amount or setting that nobody "
+            "supplied. Answer again without it."
+        )
+    if withheld:
+        return (
+            "The operator did not see the part with an amount or setting, because nobody supplied that number. "
+            "In one or two sentences, say that only a small trial can show it, and what to change first. Give no number."
         )
     if not saved and _SAVED.search(shown):
         return (f"Nothing was saved yet. The operator said: {json.dumps(asked[:300], ensure_ascii=False)}. "
                 "Call remember_shop now with that fact. Only if it is for a single batch, say that you did not save it.")
     if _PROMISE.search(shown):
-        return "You said you would do something but called no tool. Call it now, or call ask_user for what is missing."
+        return (
+            "You said you would do something but called no tool. Call it now, or call ask_user for what is missing. "
+            "If no tool can do it, say so and give the next step."
+        )
     return ""
 
 
@@ -145,7 +158,7 @@ async def run_agent(
 
     async with httpx.AsyncClient(trust_env=False, timeout=timeout, transport=transport) as client:
         rounds = 0
-        closing = reminded = False
+        closing = reminded = corrected = False
         owed, saved = "", False
         while True:
             for text in take_messages():
@@ -153,7 +166,7 @@ async def run_agent(
                 session.request.append(text)
                 messages.append({"role": "user", "content": text})
                 yield {"type": "received", "text": text}
-                rounds, closing, reminded = 0, False, False
+                rounds, closing, reminded, corrected = 0, False, False, False
             rounds += 1
             closing = closing or (
                 rounds > MAX_ROUNDS or calls >= MAX_CALLS or failed_rounds >= MAX_FAILED_ROUNDS
@@ -166,8 +179,27 @@ async def run_agent(
             except ContextFull:
                 yield {"type": "error", "code": "model_context"}
                 return
-            grounded = GroundedText(evidence)
+            misled = reason = ""
+
+            def hide(sentence: str) -> bool:
+                nonlocal misled, reason
+                if wrong_way(sentence, session.shifts):
+                    misled, reason = sentence, (
+                        f"It would make the color worse. The sample is already {', '.join(session.shifts)} than the target. "
+                        "Say in one or two sentences what to try, following the steps from plan_trial."
+                    )
+                    return True
+                if skips_trial(sentence):
+                    misled, reason = sentence, (
+                        "The recipe is an uncalibrated estimate. Say in one sentence to make and measure one small trial first."
+                    )
+                    return True
+                return bool(_INTERNAL.search(sentence))
+
+            grounded = GroundedText(evidence, hide)
             reply, shown = None, ""
+            # Advice given before the owed tool has run is a guess, and may point the wrong way.
+            guessing = bool(owed) and not reminded and not closing
             try:
                 async for item in _reply(client, model, request, tools):
                     if isinstance(item, Reply):
@@ -178,20 +210,26 @@ async def run_agent(
                         continue
                     else:
                         text = grounded.feed(item)
-                    if text:
+                    if text and not guessing:
                         shown += text
                         yield {"type": "text", "text": text}
             except ModelUnavailable as exc:
                 yield {"type": "error", "code": "model_interrupted" if shown or facts else exc.code}
                 return
-            withheld += grounded.withheld
+            withheld += 0 if guessing else grounded.withheld
             answer += ("\n" if answer and shown else "") + shown
 
-            reminder = "" if reply.calls or closing or reminded else _follow_up(
-                reply.text, shown, owed, saved, session.request[-1])
-            if reminder:
+            reminder = ""
+            if misled and not (reply.calls or closing or corrected):
+                corrected = True
+                reminder = (
+                    f"The operator did not see this sentence: {json.dumps(misled.strip(), ensure_ascii=False)} {reason}"
+                )
+            elif not (reply.calls or closing or reminded):
                 # Small models often stop one step early. Ask once, so a stubborn model still ends.
-                reminded = True
+                reminder = _follow_up(reply.text, shown, owed, saved, session.request[-1], grounded.withheld)
+                reminded = bool(reminder)
+            if reminder:
                 messages += [
                     {"role": "assistant", "content": reply.text}, {"role": "user", "content": reminder},
                 ]

@@ -52,6 +52,11 @@ Answers are checked too. A mass, percentage, ratio or machine setting is shown o
 came from you or from a recipe. A color difference is never a dose: “reduce carbon black by
 1.2” is left out even when the sample is 1.2 too dark. A note says when something was left out.
 
+Chromix also calculates which way a color misses its target, so the model does not have to
+guess. If you ask what to try next, advice appears only after the trial has been planned.
+Advice that would make the color worse, or send an estimate to production, is removed and
+written again.
+
 The check reads English and Chinese wording. It can miss an unusual phrase or leave out a
 correct sentence, and it does not judge advice given in words. Try every suggestion on a
 small, controlled sample.
@@ -133,8 +138,10 @@ uv run python -m evals.agent --model qwen3:8b
 ```
 
 Add `--only swatch` for part of the set, `--show` for every call and `--save results.json` to
-keep the events. For a cloud model, pass `--provider` and set `CHROMIX_EVAL_KEY`. That sends the
-test requests to the provider and may be billed. Run the set before changing the prompt, a
-tool or the default model.
+keep the events. The score cannot judge every sentence, so read the answers as well.
+
+For a cloud model, pass `--provider` and set `CHROMIX_EVAL_KEY`. That sends the test requests
+to the provider and may be billed. Run the set before changing the prompt, a tool or the
+default model.
 
 The [API guide](api.md#assistant-runs) shows how to send questions directly.

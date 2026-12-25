@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import re
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from itertools import pairwise
 
 from app.agent.amounts import (
@@ -209,12 +209,16 @@ class Evidence:
 
 
 class GroundedText:
-    """Release streamed text a sentence at a time, dropping unsupported doses and settings."""
+    """Release streamed text a sentence at a time, dropping unsupported doses and settings.
+
+    ``hide`` drops a sentence for any other reason. Those are not counted as withheld.
+    """
 
     _END = re.compile(r"[。！？!?\n]+|[.](?=\s)")
 
-    def __init__(self, evidence: Evidence) -> None:
+    def __init__(self, evidence: Evidence, hide: Callable[[str], bool] = lambda sentence: False) -> None:
         self._evidence = evidence
+        self._hide = hide
         self._topic = evidence.topic
         self._pending = ""
         self.withheld = 0
@@ -240,7 +244,7 @@ class GroundedText:
         supported = self._evidence.supports(sentence, self._topic)
         self._topic = self._evidence.topic_of(sentence) or self._topic
         if supported:
-            return sentence
+            return "" if self._hide(sentence) else sentence
         self.withheld += 1
         return ""
 

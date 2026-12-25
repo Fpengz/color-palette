@@ -131,7 +131,9 @@ def test_a_forgotten_plan_is_asked_for_once():
     handle, requests = scripted(tool("compare_colors", {}), answer("It is darker."), tool("plan_trial", {}), answer("Vary one factor."))
     events = run("How far off is it, and what next?", handle, workspace=READINGS)
     assert [event["name"] for event in events if event["type"] == "tool_done"] == ["compare_colors", "plan_trial"]
-    assert events[-1]["answer"] == "It is darker.\nVary one factor."
+    # What it said before planning was a guess, so only the answer after the plan is shown.
+    assert events[-1]["answer"] == "Vary one factor."
+    assert "include what still matters" in requests[2]["messages"][-1]["content"]
     handle, requests = scripted(tool("compare_colors", {}), answer("It is darker."), answer("Vary one factor."))
     assert run("How far off is it, and what next?", handle, workspace=READINGS)[-1]["type"] == "done"
     assert len(requests) == 3
