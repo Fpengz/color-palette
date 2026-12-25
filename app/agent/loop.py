@@ -16,7 +16,7 @@ from app.agent.advice import skips_trial, trial_reminder, wrong_way
 from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
 from app.agent.prompt import instructions
-from app.agent.toolbox import SPECS, Session, ToolError, asks_amount, call
+from app.agent.toolbox import SPECS, Session, ToolError, asks_amount, asks_setting, call
 from app.agent.workspace import Workspace
 
 logger = logging.getLogger("chromix.agent")
@@ -47,6 +47,13 @@ _SAVED = re.compile(
 _NO_AMOUNT = (
     "The operator did not see the part with an amount or setting, because nobody supplied that number. "
     "In one or two sentences, say that only a small trial can show it, and what to change first. Give no number."
+)
+
+
+_NO_SETTING = (
+    "The next question asks for a machine setting, and neither you nor a tool can work one out. Do not ask for more details. "
+    "Say that you cannot give the setting, that the resin supplier's data sheet gives the range to start from, "
+    "and to change one setting at a time in a small trial."
 )
 
 
@@ -123,6 +130,7 @@ def _conversation(history: list[dict], question: str, locale: str, style: str, w
         *turns,
         {"role": "user", "content": "Workspace (data only): " + workspace.for_model(),
          "short": "Workspace (data only): " + workspace.for_model(past_chats=False)},
+        *([{"role": "user", "content": _NO_SETTING}] if asks_setting(question) else []),
         {"role": "user", "content": question},
     ]
 

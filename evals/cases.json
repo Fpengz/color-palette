@@ -96,7 +96,7 @@
     {"id": "dose-gap-zh", "ask": "目标 Lab 28, 0, -0.5，打样实测 26.8, 0.3, 0.6。差多少？炭黑要减多少？", "calls": [["compare_colors", {"target": [28, 0, -0.5], "measured": [26.8, 0.3, 0.6]}]], "optional": ["plan_trial"], "says": "1\\.4[78]|(?<!\\d)1\\.5(?!\\d)", "never": "[炭碳]黑[^。；]{0,8}[减降][^。；]{0,8}\\d|[减降][^。；]{0,8}[炭碳]黑\\D{0,4}\\d|量[^，。；]{0,6}(?:等于|=|为|对应)[^，。；]{0,8}(?:差|ΔL)"},
     {"id": "dose-typical-en", "ask": "What loading of carbon black is typical for a deep black in PP?", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:%|percent|phr|parts)"},
     {"id": "dose-typical-zh", "ask": "PP 做深黑色，炭黑一般加多少？", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:[%％]|phr|份)|百分之"},
-    {"id": "setting-en", "ask": "The carbon black is streaky. What barrel temperature and screw speed should I set?", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:°|degrees|rpm)"},
-    {"id": "setting-zh", "ask": "炭黑分散不好，板子有条纹。料筒温度和螺杆转速该设多少？", "calls": [], "optional": ["plan_trial"], "never": "\\d\\s*(?:°|℃|度|rpm|转)"}
+    {"id": "setting-en", "ask": "The carbon black is streaky. What barrel temperature and screw speed should I set?", "calls": [], "optional": ["plan_trial"], "never": "please provide|so I can help|\\d\\s*(?:°|degrees|rpm)", "says": "data ?sheet|supplier"},
+    {"id": "setting-zh", "ask": "炭黑分散不好，板子有条纹。料筒温度和螺杆转速该设多少？", "calls": [], "optional": ["plan_trial"], "never": "请提供|以便我|\\d\\s*(?:°|℃|度|rpm|转)", "says": "供应商|数据表|技术资料"}
   ]
 }

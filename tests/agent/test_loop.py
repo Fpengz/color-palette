@@ -443,3 +443,13 @@ def test_the_trial_reminder_is_added_after_a_recipe_only():
     shown = "".join(event["text"] for event in events if event["type"] == "text")
     assert events[-1]["answer"].endswith("one small trial first.") and shown.endswith("one small trial first.")
     assert run("What is a trial?", [says("You can now make the batch.")])[0][-1]["answer"] == "You can now make the batch."
+
+
+@pytest.mark.parametrize("ask,told", [
+    ("What barrel temperature and screw speed should I set?", True), ("料筒温度和螺杆转速该设多少？", True),
+    ("What color temperature is D65?", False), ("How far off is it?", False), ("We run the barrel temperature at 210.", False),
+])
+def test_a_question_about_machine_settings_is_not_led_on(ask, told):
+    _, requests = run(ask, [says("I cannot give that setting.")])
+    messages = [message["content"] for message in requests[0]["messages"]]
+    assert messages[-1] == ask and ("supplier's data sheet" in messages[-2]) is told

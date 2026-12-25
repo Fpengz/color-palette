@@ -35,6 +35,16 @@ _ASKS_NEXT = re.compile(
 KILOGRAMS = {"kg": 1.0, "g": 0.001, "lb": 0.45359237, "tonne": 1000.0, "jin": 0.5}
 
 
+_ASKS_SETTING = re.compile(
+    r"\b(?:barrel|melt|mold|die|zone|process\w*) temperatures?\b|\bscrew speed\b|\bback pressure\b|\brpm\b"
+    r"|料筒|螺杆|转速|背压|(?:加工|熔体|模具|注塑|挤出)温度", re.IGNORECASE)
+
+
+def asks_setting(text: str) -> bool:
+    """Tell whether the operator asks for a machine setting, which no tool can work out."""
+    return bool(_ASKS_SETTING.search(text) and re.search(r"\b(?:what|which|how|should)\b|多少|怎么|如何|几|该", text, re.IGNORECASE))
+
+
 def asks_amount(text: str) -> bool:
     """Tell whether the operator asks how much of something to add or take out."""
     return bool(_ASKS_AMOUNT.search(text))
