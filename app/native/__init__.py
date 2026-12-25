@@ -1,4 +1,4 @@
-"""Optional Rust accelerator for the formulation inner loop.
+"""Rust version of the formulation inner loop. Recipes no longer use it.
 
 `app/formulation/optimization/objective.py` is the reference implementation and stays authoritative. This
 package exists because a request evaluates the objective tens of thousands of
@@ -7,9 +7,8 @@ out of Python and SciPy rather than by arithmetic. The crate runs an entire
 active set's multistart in one call, so those crossings collapse from tens of
 thousands to a few hundred.
 
-Strictly an accelerator: everything works without a Rust toolchain, in which
-case :func:`load_solver` returns ``None`` and the SciPy path runs instead. The
-two are pinned against each other in ``tests/formulation/test_native.py``.
+Its first-order method can drop the best material set, so every recipe comes from
+the SciPy search. The two are compared in ``tests/formulation/test_native.py``.
 
 Build with::
 

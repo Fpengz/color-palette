@@ -5,6 +5,7 @@ import pytest
 
 from app.color import delta_e_2000, parse_hex, rgb_to_lab
 from app.formulation import Ingredient, RecipeConstraints, optimize_recipe
+from app.formulation.digital import SCREEN_MAXITER
 from app.formulation.models.kubelka_munk import (
     _cached_ingredient_ks,
     _mixed_rgb,
@@ -185,29 +186,34 @@ def test_default_interface_materials_match_reachable_targets(target: str) -> Non
     assert result["delta_e"] < 0.5
 
 
-@pytest.mark.parametrize("target", ["#7A5544", "#8B5A3C", "#808080"])
-@pytest.mark.parametrize("accelerated", [True, False])
-def test_minimum_dose_search_stays_accurate_on_a_full_palette(
-    target: str, accelerated: bool, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """A normal install has no compiled solver, so its recipes must be as good.
-
-    With an unscaled objective these scored ΔE00 6.30, 6.27 and 4.00 without it.
-    """
-    if not accelerated:
-        monkeypatch.setattr("app.formulation.digital.load_solver", lambda: None)
-    palette = [
+FULL_PALETTE = [
+    Ingredient(f"M{index}", parse_hex(color), 100, 2, 4)
+    for index, color in enumerate([
         "#EFE9DB", "#121416", "#D92F26", "#F2B92F", "#214E9C", "#FFFFFF",
         "#2F8F5B", "#8A2BE2", "#FF8C00", "#00CED1", "#A0522D", "#708090",
-    ]
-    ingredients = [Ingredient(f"M{index}", parse_hex(color), 100, 2, 4) for index, color in enumerate(palette)]
+    ])
+]
 
+
+@pytest.mark.parametrize("target", ["#7A5544", "#8B5A3C", "#808080"])
+def test_minimum_dose_search_stays_accurate_on_a_full_palette(target: str) -> None:
+    """With an unscaled objective these scored ΔE00 6.30, 6.27 and 4.00."""
     result = optimize_recipe(
-        target, 100, ingredients, RecipeConstraints(minimum_dose_kg=0.5, scale_increment_kg=0.1)
+        target, 100, FULL_PALETTE, RecipeConstraints(minimum_dose_kg=0.5, scale_increment_kg=0.1)
     )
 
     assert result["delta_e"] < 0.5
     assert sum(row["mass_kg"] > 0 for row in result["recipe"]) <= 4
+
+
+def test_screening_keeps_the_set_that_matches() -> None:
+    """Screening with the compiled solver dropped it, so the recipe missed by ΔE00 6.96."""
+    stock = [FULL_PALETTE[index] for index in (0, 1, 3, 5, 7, 8, 10)]
+
+    result = optimize_recipe("#B0816F", 100, stock, RecipeConstraints(preferred_ingredient_count=4))
+
+    assert result["search_strategy"] == "screened"
+    assert result["delta_e"] < 0.2
 
 
 def test_cost_optimization_searches_for_the_cheapest_feasible_recipe() -> None:
@@ -234,6 +240,15 @@ def test_rounding_to_the_scale_keeps_a_small_batch_close() -> None:
 
     assert result["recipe"][0]["mass_kg"] == pytest.approx(0.0001)
     assert result["total_mass_kg"] == pytest.approx(1)
+
+
+def test_rounding_never_drops_a_locked_material() -> None:
+    """Moving its last scale step away would match better but break the rule."""
+    result = optimize_recipe("#FFFFFF", 1, [
+        Ingredient("Black", parse_hex("#000000"), 1), Ingredient("White", parse_hex("#FFFFFF"), 1),
+    ], RecipeConstraints(locked_materials=("Black",)))
+
+    assert result["recipe"][0]["mass_kg"] == pytest.approx(0.0001)
 
 
 def test_minimum_dose_does_not_hide_a_valid_five_material_recipe() -> None:
@@ -276,18 +291,12 @@ def test_zero_correction_dose_does_not_activate_a_mutually_exclusive_material() 
 def test_screening_never_ships_a_screen_only_candidate(monkeypatch: pytest.MonkeyPatch) -> None:
     ingredients = [Ingredient(f"M{index}", parse_hex("#808080"), 1) for index in range(8)]
 
-    class FakeSolver:
-        pass
-
     def fake_optimizer(starts: np.ndarray, *args: object) -> list[tuple[np.ndarray, str]]:
-        # A screening candidate is deliberately the uniform point; reference
-        # refinement returns the final random start so the two paths are visible.
-        backend = args[-1]
-        if backend.__class__.__name__ == "RustScreeningBackend":
-            return [(starts[0], "converged")]
-        return [(starts[-1], "converged")]
+        # Screening returns the uniform point and the full solve its last random
+        # start, so a screening candidate in the recipe would be visible.
+        screening = args[4] == SCREEN_MAXITER
+        return [(starts[0] if screening else starts[-1], "converged")]
 
-    monkeypatch.setattr("app.formulation.digital.load_solver", lambda: FakeSolver())
     monkeypatch.setattr("app.formulation.digital.optimize_starts", fake_optimizer)
 
     result = optimize_recipe(
@@ -405,6 +414,22 @@ def test_inventory_shortage_is_explained_and_names_exhausted_materials() -> None
     # the gap belongs to the quantities rather than to the material set.
     assert reachability["attribution"]["material_gamut_delta_e"] < 1
     assert reachability["attribution"]["inventory_penalty_delta_e"] > 1
+
+
+def test_a_shortage_is_not_blamed_on_the_materials() -> None:
+    """More of the same white makes this green, so no new pigment is needed."""
+    stock = [
+        ("Resin", "#EDE6D6", 400, 1.4), ("White", "#FAFAF7", 60, 4.5), ("Black", "#141516", 12, 5.2),
+        ("Red", "#C8281E", 9, 7.1), ("Yellow", "#F0B428", 15, 6.8), ("Blue", "#1F4A9A", 8, 7.5),
+        ("Green", "#23804E", 6, 6.5), ("Orange", "#EE7F1A", 7, 6.0), ("Brown", "#7C4425", 10, 5.0),
+        ("Violet", "#5B3A8C", 5, 7.0),
+    ]
+    ingredients = [Ingredient(name, parse_hex(color), kg, strength=strength) for name, color, kg, strength in stock]
+
+    reachability = optimize_recipe("#7AD063", 230, ingredients)["target_reachability"]
+
+    assert _codes(reachability["reasons"]) == {"inventory_limited"}
+    assert reachability["suggestions"][0]["params"]["materials"] == ["White"]
 
 
 def test_constraint_cost_is_attributed_to_the_constraints() -> None:

@@ -305,6 +305,8 @@ class PreparedRecipePolicy:
         if np.any(masses > np.asarray([item.available_kg for item in ingredients]) + 1e-9):
             raise ValueError("Rounded recipe exceeds available inventory")
         active = {index for index, mass in enumerate(masses) if mass > self.scale / 1000}
+        if set(self.locked) - set(self.fixed) - active:
+            raise ValueError("Rounded recipe drops a locked material")
         for index in active:
             required = self.minimum
             if index in self.locked and not self.fixed.get(index):

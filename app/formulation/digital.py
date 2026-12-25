@@ -19,11 +19,7 @@ from app.formulation.models.kubelka_munk import (
     _mixed_lab,
     _mixed_rgb,
 )
-from app.formulation.optimization.backends import (
-    SPARSITY_WEIGHT,
-    optimize_starts,
-    select_optimizer_backend,
-)
+from app.formulation.optimization.backends import SPARSITY_WEIGHT, optimize_starts
 from app.formulation.optimization.objective import (
     _color_loss_and_gradient,
     _project_capped_simplex,
@@ -36,11 +32,10 @@ from app.formulation.policy import (
 )
 from app.formulation.reachability import _explain_reachability
 from app.formulation.types import Ingredient
-from app.native import load_solver
 
 MODEL_VERSION = "digital-km-prototype-v1"
 CALIBRATION_STATUS = "uncalibrated"
-OPTIMIZER_VERSION = "slsqp-refine-rust-screen-v8"
+OPTIMIZER_VERSION = "slsqp-v9"
 MAX_RANDOM_STARTS = 18
 EARLY_STOP_DELTA_E = 0.05
 MAX_ALTERNATIVES = 3
@@ -126,9 +121,6 @@ def optimize_recipe(
         )
     )
     rng = np.random.default_rng(73)
-    solver = load_solver()
-    reference_backend = select_optimizer_backend()
-    screening_backend = select_optimizer_backend(solver)
     available_kg = np.array([item.available_kg for item in ingredients], dtype=float)
     costs = np.array([item.cost_per_kg for item in ingredients], dtype=float)
     candidate_attempts = 0
@@ -137,17 +129,9 @@ def optimize_recipe(
         active_tuple: tuple[int, ...],
         random_starts: int,
         maxiter: int,
-        accelerated: bool = False,
         collect_candidates: bool = True,
     ) -> float | None:
-        """Solve one active set, collect its candidates, return its best Delta E.
-
-        ``accelerated`` picks the Rust backend, which is ~3x faster but is a
-        first-order method: on high-contrast material sets it settles for a
-        worse stationary point than SLSQP. Screening only has to rank active
-        sets, so it takes that trade; refinement, which decides the recipe
-        actually shipped, does not.
-        """
+        """Solve one active set, collect its candidates, return its best Delta E."""
         nonlocal successful_attempts, feasible_iterate_attempts, candidate_attempts
         active = set(active_tuple)
         lower = np.zeros(len(ingredients), dtype=float)
@@ -202,7 +186,6 @@ def optimize_recipe(
             target_lab,
             maxiter,
             loss_and_gradient,
-            screening_backend if accelerated else reference_backend,
         ):
             candidate_attempts += 1
             if not accepted or not np.all(np.isfinite(solved)):
@@ -355,13 +338,11 @@ def optimize_recipe(
                     active_tuple,
                     random_starts,
                     SCREEN_MAXITER,
-                    accelerated=True,
                     collect_candidates=False,
                 )
                 if probe is not None:
                     ranked.append((probe, active_tuple))
-            # Screening is never allowed to finish a solve. Its candidates are
-            # only rankings; every shipped recipe comes from reference refine.
+            # Screening only ranks sets. Every recipe comes from the full solve below.
             shortlist = [active_tuple for _, active_tuple in sorted(ranked)[:keep]]
         refined_sets = len(shortlist)
         for active_tuple in shortlist:

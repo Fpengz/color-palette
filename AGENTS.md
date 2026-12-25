@@ -16,7 +16,7 @@ before adding features.
 - `app/records/` stores shade jobs and samples in SQLite, keeps a daily copy, reads reflectance text and calculates results. `app/__main__.py` is the `chromix` launcher and its `--check`.
 - `app/agent/` runs the assistant. `prompt.py` holds its rules, `loop.py` streams model turns and tool calls, `toolbox.py` holds the tools, `grounding.py` ties every number to the operator, workspace or a tool result, `amounts.py` reads doses and machine settings in English and Chinese text for it, `trial_notes.py` drafts trial notes, and `model_client.py` handles providers. Score changes to prompts, tools or models with `evals/`. `app/vision.py` handles local image descriptors and optional captions.
 - `app/logs.py` writes the local log. Log codes, counts and timings, never questions, answers, recipes or keys.
-- `app/native/` contains the optional Rust accelerator.
+- `app/native/` holds a Rust solver that recipes no longer use.
 - `example/` holds sample images and materials. `docs/` holds user guides, the roadmap, decisions and protocols.
 
 Keep color science and optimization in domain modules. Routes validate input,
@@ -51,7 +51,6 @@ uv run chromix                       # Start Chromix and open the shade records
 uv run uvicorn app.main:app --reload # Start the local development server
 uv run pytest -q                     # Run Python tests, including localization
 uv build                             # Build source and wheel distributions
-uv run python -m app.native          # Build the optional accelerator with Cargo
 ```
 
 For frontend development, install dependencies on first setup and after lockfile
@@ -69,19 +68,16 @@ HTML, CSS, and the font, and writes dependency licenses. FastAPI serves the
 generated files in `app/static/`. Include rebuilt assets with source changes.
 Do not edit generated files directly. Uvicorn reload does not run the frontend build.
 
-## Formulation Runtime and Native Acceleration
+## Formulation Runtime
 
 `app/formulation/runtime.py` runs CPU-bound solves in worker processes and
 bounds the queue. Keep solver work picklable and free of process-global state.
 Preserve process dispatch because threads measured slower than serial execution.
 
-The optional Rust accelerator screens candidate ingredient sets. SciPy runs the
-full search when Rust is unavailable. Keep SLSQP refinement for final recipes
-because the Rust method can yield worse optima on high-contrast palettes.
-Keep the reference objective in `app/formulation/optimization/objective.py`
-and its Rust counterpart in `app/native/rust/src/lib.rs` in agreement.
-Rebuild the accelerator after Rust changes and run
-`uv run pytest -q tests/formulation/test_native.py` to check parity.
+Every recipe comes from the SciPy SLSQP search, so results do not depend on the
+computer. Keep each SLSQP objective near 1, because larger ones stop early. Do not
+use the Rust solver in `app/native/` for recipes. Its first-order method can drop
+the best material set.
 
 ## Coding Style & Naming Conventions
 

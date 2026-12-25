@@ -7,6 +7,7 @@ from scipy.optimize import minimize
 
 from app.color import delta_e_2000, linear_to_lab, rgb_to_lab
 from app.formulation.models.kubelka_munk import _ks_to_reflectance, _mixed_lab
+from app.formulation.optimization.backends import OBJECTIVE_SCALE
 from app.formulation.optimization.objective import (
     _color_loss_and_gradient,
     _project_capped_simplex,
@@ -81,7 +82,7 @@ def _best_continuous_mixture(
         value, gradient = _color_loss_and_gradient(
             np.maximum(fractions, 0.0), ingredient_ks, target_lab
         )
-        return value, np.where(fractions < 0.0, 0.0, gradient)
+        return value * OBJECTIVE_SCALE, np.where(fractions < 0.0, 0.0, gradient) * OBJECTIVE_SCALE
 
     rng = np.random.default_rng(73)
     seeds = [_project_capped_simplex(np.ones(count) / count, caps)]

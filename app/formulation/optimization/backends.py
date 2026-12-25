@@ -86,7 +86,7 @@ class ScipySLSQPBackend:
 
 
 class RustScreeningBackend:
-    """Optional first-order adapter used only to rank active sets cheaply."""
+    """First-order adapter for the Rust solver. Recipes do not use it."""
 
     def __init__(self, solver: object) -> None:
         self.solver = solver
