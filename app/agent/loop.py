@@ -16,7 +16,7 @@ from app.agent.advice import skips_trial, wrong_way
 from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
 from app.agent.prompt import instructions
-from app.agent.toolbox import SPECS, Session, ToolError, call
+from app.agent.toolbox import SPECS, Session, ToolError, asks_amount, call
 from app.agent.workspace import Workspace
 
 logger = logging.getLogger("chromix.agent")
@@ -67,7 +67,7 @@ def _follow_up(text: str, shown: str, owed: str, saved: bool, asked: str, withhe
     if _PROMISE.search(shown):
         return (
             "You said you would do something but called no tool. Call it now, or call ask_user for what is missing. "
-            "If no tool can do it, say so. Only a small trial can show an amount. Give the next step."
+            "If no tool can do it, say so and give the next step."
         )
     return ""
 
@@ -162,7 +162,8 @@ async def run_agent(
     async with httpx.AsyncClient(trust_env=False, timeout=timeout, transport=transport) as client:
         rounds = 0
         closing = reminded = corrected = False
-        owed, saved = "", False
+        # With readings already open, "how much white?" needs a planned trial, not a guess.
+        owed, saved = session.next_step().get("next", "") if workspace.readings and asks_amount(question) else "", False
         while True:
             for text in take_messages():
                 evidence.add_text(text, operator=True)

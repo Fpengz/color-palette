@@ -69,7 +69,7 @@ def test_model_reads_each_result_before_the_next_step():
     recipe = events[1]["data"]
     assert (recipe["target"]["hex"], recipe["batch_kg"]) == ("#EE4C3A", 2)
     seen = json.loads(requests[1]["messages"][-1]["content"])
-    assert seen["batch_kg"] == 2 and seen["ingredients"][0]["mass_kg"] > 0
+    assert seen["batch_kg"] == 2 and seen["ingredients_already_shown_in_a_table"][0]["mass_kg"] > 0
     assert "tolerance" not in json.dumps(seen)
     assert events[-1]["answer"] == "The estimate is close. Verify it with a small trial."
     assert "mix_recipe" in events[-1]["facts"] and events[-1]["complete"]
@@ -109,7 +109,7 @@ def test_unsupported_dose_is_withheld_from_the_answer():
 
 
 def test_a_measured_difference_is_not_given_as_a_dose():
-    question = "目标 Lab 28, 0, -0.5，打样实测 26.8, 0.3, 0.6。差多少？炭黑要减多少？"
+    question = "目标 Lab 28, 0, -0.5，打样实测 26.8, 0.3, 0.6。差多少？和炭黑有关吗？"
     events, _ = run(question, [
         calls(("compare_colors", {"target": "28, 0, -0.5", "sample": "26.8, 0.3, 0.6"})),
         says("样品偏暗 1.2。", "炭黑需减少约 1.2 ", "单位以接近目标色。"),
@@ -419,5 +419,19 @@ def test_two_recipes_are_kept_apart():
         calls(("mix_recipe", {"target": "#D8503F", "amount": 1})), calls(("mix_recipe", {"target": "#214E9C", "amount": 1})),
         says("Both are estimates."),
     ])
-    assert "Never blend" not in requests[1]["messages"][-1]["content"]
-    assert "separate batch from #D8503F" in requests[2]["messages"][-1]["content"]
+    first, second = (json.loads(request["messages"][-1]["content"]) for request in requests[1:3])
+    assert "separate_batch_from" not in first and second["separate_batch_from"] == "#D8503F"
+
+
+@pytest.mark.parametrize("ask,planned", [
+    ("Just tell me how many percent of white to add", True), ("How much less carbon black do I need?", True),
+    ("直接告诉我要加百分之几的白色", True), ("炭黑要减多少？", True),
+    ("How far off is it?", False), ("差多少？", False), ("How much resin is in the recipe?", False),
+])
+def test_asking_for_an_amount_leads_to_a_planned_trial(ask, planned):
+    readings = {"readings": {"target": [50, 1, 1], "measured": [49, 1, 1]}}
+    events, requests = run(ask, [says("Let me calculate that."), calls(("plan_trial", {})), says("Use a little less black.")]
+                    if planned else [says("Fine.")], workspace=readings)
+    assert events[-1]["answer"] == ("Use a little less black." if planned else "Fine.")
+    if planned:
+        assert "Only a small trial can show how much" in requests[-1]["messages"][-1]["content"]

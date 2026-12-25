@@ -26,10 +26,18 @@ from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstra
 from app.formulation.policy import DISPENSING_UNIT_KG
 from app.formulation.runtime import FormulationBusy, FormulationTimeout, formulation_runtime
 
+_ASKS_AMOUNT = re.compile(
+    r"\bhow (?:much|many)\b[^?.]{0,40}\b(?:add|less|more|reduce|remove|cut)\b"
+    r"|[加减降添][^，。？?]{0,8}(?:多少|几)|百分之几", re.IGNORECASE)
 _ASKS_NEXT = re.compile(
     r"\bwhat(?:'s| is| should| do| can| would)?\b[^.?!]{0,30}\b(?:next|try|change|adjust)\b|\bnext (?:step|trial|sample|move)"
     r"|\bhow (?:should|do|can) (?:we|i) (?:adjust|correct|fix|change)|下一|接下来|下步|怎么(?:调|改|试)|如何(?:调|改)", re.IGNORECASE)
 KILOGRAMS = {"kg": 1.0, "g": 0.001, "lb": 0.45359237, "tonne": 1000.0, "jin": 0.5}
+
+
+def asks_amount(text: str) -> bool:
+    """Tell whether the operator asks how much of something to add or take out."""
+    return bool(_ASKS_AMOUNT.search(text))
 
 
 class ToolError(Exception):
@@ -60,7 +68,10 @@ class Session:
     shifts: list[str] = field(default_factory=list)
 
     def next_step(self) -> dict:
-        """Remind the model of the second half of "how far off, and what next?"."""
+        """Remind the model to plan a trial for "what next?" and for "how much should I add?"."""
+        if any(asks_amount(text) for text in self.request):
+            return {"next": "The operator asked how much to add or remove, which no tool can calculate. Call plan_trial now. "
+                            "Then say what to change first, and that only a small trial can show how much."}
         if any(_ASKS_NEXT.search(text) for text in self.request):
             return {"next": "The operator asked what to do next. Call plan_trial now, before you answer."}
         return {}
@@ -230,16 +241,15 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
             "how_visible": VISIBILITY[gap["visibility"]],
             "direction": f"the predicted color is {shift} than the target" if shift
             else "No visible difference, so name no direction",
-            "ingredients": [{key: row[key] for key in ("name", "mass_kg", "percentage")} for row in used],
+            # The key tells the model what to do with them. A note would be read out to the operator.
+            "ingredients_already_shown_in_a_table": [{key: row[key] for key in ("name", "mass_kg", "percentage")} for row in used],
             # The solver's "tolerance" is not the customer's, so do not pass that word on.
             "match": "The digital model can reach this color with these materials"
             if reach.get("status") == "reachable" else reach.get("summary"),
             "why": [reason["message"] for reason in reach.get("reasons", [])],
             "suggestions": [suggestion["message"] for suggestion in reach.get("suggestions", [])],
-            "note": "Uncalibrated digital estimate, not a production recipe. Suggest one small trial. "
-            "Write material names exactly as given."
-            + (f" This is a separate batch from {earlier.target}. Never blend the two."
-               if earlier and earlier.target != result["target"]["hex"] else ""),
+            "note": "Uncalibrated digital estimate, not a production recipe",
+            **({"separate_batch_from": earlier.target} if earlier and earlier.target != result["target"]["hex"] else {}),
         },
         data=result,
     )
@@ -383,9 +393,14 @@ async def compare_previous(args: NoInput, session: Session) -> ToolResult:
 async def plan_trial(args: NoInput, session: Session) -> ToolResult:
     readings = _readings(session)
     result = trial_plan(readings.target, readings.measured)
-    session.shifts = shifts(compare_lab(readings.target, readings.measured)["delta_lab"])
+    difference = compare_lab(readings.target, readings.measured)
+    session.shifts = shifts(difference["delta_lab"])
     return ToolResult(
         summary={
+            # The last result weighs most in the answer, so it repeats what the operator asked for.
+            "delta_e_00": round(difference["delta_e_00"], 2), "how_visible": VISIBILITY[difference["visibility"]],
+            **({"how_much_to_change": "Only a small trial can show how much. Say so."}
+               if any(map(asks_amount, session.request)) else {}),
             "steps": [STEPS[step] for step in result["steps"]], "directions": result["directions"],
             "note": "The operator sees this checklist. Name only the first correction, without an amount.",
         },

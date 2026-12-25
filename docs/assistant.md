@@ -55,7 +55,8 @@ came from you or from a recipe. A color difference is never a dose: “reduce ca
 A ΔE00 with decimals is shown only if a tool, a saved trial or you gave it.
 
 Chromix also calculates which way a color misses its target, so the model does not have to
-guess. If you ask what to try next, advice appears only after the trial has been planned.
+guess. If you ask what to try next, or how much to add, advice appears only after the trial has
+been planned. No tool calculates how much to add, so the answer says what to change first.
 Advice that would make the color worse, or send an estimate to production, is removed and
 written again.
 
