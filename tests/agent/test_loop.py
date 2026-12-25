@@ -366,8 +366,8 @@ def test_a_question_about_earlier_work_is_sent_back_to_the_saved_trials():
 
 
 def test_a_recipe_says_which_way_the_prediction_misses():
-    _, requests = run("Mix 1 kg of #0C5A5C", [
-        calls(("mix_recipe", {"target": "#0C5A5C", "amount": 1, "unit": "kg"})), says("Done."),
+    _, requests = run("Mix 1 kg of #478082", [
+        calls(("mix_recipe", {"target": "#478082", "amount": 1, "unit": "kg"})), says("Done."),
     ])
     result = json.loads(requests[1]["messages"][-1]["content"])
     # These materials cannot reach the teal. The tiny difference in lightness is left out.
