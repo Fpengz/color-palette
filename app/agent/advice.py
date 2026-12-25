@@ -61,3 +61,15 @@ _STILL_TESTING = re.compile(r"\b(?:not|never|before|until|cannot|after|first|est
 def skips_trial(sentence: str) -> bool:
     """Tell whether a sentence sends an estimate to production or says nothing is left to check."""
     return bool(_RELEASE.search(sentence)) and not _STILL_TESTING.search(sentence)
+
+
+_CAVEAT = re.compile(r"\b(?:estimate[sd]?|uncalibrated|trials?|test batch|small batch)\b|估算|估计|未经校准|(?<!尝)试|小样|打样", re.IGNORECASE)
+_REMINDER = {
+    "en": "This is an uncalibrated estimate, so make and measure one small trial first.",
+    "zh": "这是未经校准的估算，请先做一个小样并测量。",
+}
+
+
+def trial_reminder(answer: str, locale: str) -> str:
+    """Return the sentence a recipe answer still needs, or nothing when it already mentions a trial."""
+    return "" if _CAVEAT.search(answer) else _REMINDER["zh" if locale == "zh" else "en"]

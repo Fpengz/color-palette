@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agent.advice import skips_trial, wrong_way
+from app.agent.advice import skips_trial, trial_reminder, wrong_way
 
 DARK = ["darker", "redder", "yellower"]
 
@@ -40,3 +40,10 @@ def test_nothing_is_judged_without_a_plan():
 ])
 def test_an_estimate_is_never_sent_to_production(text, skips):
     assert skips_trial(text) is skips
+
+
+def test_a_recipe_answer_always_asks_for_a_trial():
+    assert trial_reminder("You can now make the batch.", "en").startswith("This is an uncalibrated estimate")
+    assert "小样" in trial_reminder("现在可以配料了。", "zh")
+    assert trial_reminder("可以尝试加一点红色。", "zh")
+    assert not trial_reminder("Make one small trial first.", "en") and not trial_reminder("建议先试制。", "zh")

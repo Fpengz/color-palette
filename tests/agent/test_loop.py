@@ -123,8 +123,8 @@ def test_a_new_recipe_supports_its_own_amounts():
     mix = calls(("mix_recipe", {"target": "#D8503F", "amount": 2, "unit": "kg"}))
     row = next(row for row in run("Mix 2 kg of #D8503F", [mix, says("Done.")])[0][1]["data"]["recipe"] if row["name"] == "Red")
     answer = f"Red is {row['mass_kg'] * 1000:g} g, or {row['percentage']:.2f}%."
-    events, _ = run("Mix 2 kg of #D8503F", [mix, says(answer, " Add 7% more red."), says("Try it.")])
-    assert events[-1]["answer"] == answer + "\nTry it." and events[-1]["withheld"] == 1
+    events, _ = run("Mix 2 kg of #D8503F", [mix, says(answer, " Add 7% more red."), says("Make a small trial.")])
+    assert events[-1]["answer"] == answer + "\nMake a small trial." and events[-1]["withheld"] == 1
 
 
 def test_message_sent_during_a_run_is_answered_in_it():
@@ -201,7 +201,7 @@ def test_thinking_text_is_not_shown():
 def test_earlier_results_support_a_follow_up():
     history = [{"question": "Mix 4 kg of #D8503F", "facts": 'mix_recipe: {"batch_kg": 4, "mass_kg": 0.31}'}]
     events, requests = run("Again please", [
-        calls(("mix_recipe", {"target": "#D8503F", "amount": 4})), says("Red was 0.31 kg before."),
+        calls(("mix_recipe", {"target": "#D8503F", "amount": 4})), says("Red was 0.31 kg before the trial."),
     ], history=history)
     assert kinds(events) == ["tool_start", "tool_done", "text", "done"]
     assert [message["role"] for message in requests[0]["messages"]] == ["system", "user", "assistant", "user", "user"]
@@ -435,3 +435,11 @@ def test_asking_for_an_amount_leads_to_a_planned_trial(ask, planned):
     assert events[-1]["answer"] == ("Use a little less black." if planned else "Fine.")
     if planned:
         assert "Only a small trial can show how much" in requests[-1]["messages"][-1]["content"]
+
+
+def test_the_trial_reminder_is_added_after_a_recipe_only():
+    mix = calls(("mix_recipe", {"target": "#D8503F", "amount": 1, "unit": "kg"}))
+    events, _ = run("Mix 1 kg of #D8503F", [mix, says("You can now make the batch.")])
+    shown = "".join(event["text"] for event in events if event["type"] == "text")
+    assert events[-1]["answer"].endswith("one small trial first.") and shown.endswith("one small trial first.")
+    assert run("What is a trial?", [says("You can now make the batch.")])[0][-1]["answer"] == "You can now make the batch."

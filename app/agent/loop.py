@@ -12,7 +12,7 @@ from contextlib import aclosing
 
 import httpx
 
-from app.agent.advice import skips_trial, wrong_way
+from app.agent.advice import skips_trial, trial_reminder, wrong_way
 from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
 from app.agent.prompt import instructions
@@ -161,7 +161,7 @@ async def run_agent(
 
     async with httpx.AsyncClient(trust_env=False, timeout=timeout, transport=transport) as client:
         rounds = 0
-        closing = reminded = corrected = False
+        closing = reminded = corrected = mixed = False
         # With readings already open, "how much white?" needs a planned trial, not a guess.
         owed, saved = session.next_step().get("next", "") if workspace.readings and asks_amount(question) else "", False
         while True:
@@ -252,6 +252,9 @@ async def run_agent(
                     yield {"type": "error", "code": "model_unavailable"}
                     return
                 if finish():
+                    if mixed and answer.strip() and (caveat := trial_reminder(answer, locale)):
+                        yield {"type": "text", "text": "\n\n" + caveat}
+                        answer += "\n" + caveat
                     yield {
                         "type": "done", "answer": answer.strip()[:6000], "facts": "\n".join(facts)[-3000:],
                         "withheld": withheld, "truncated": reply.truncated, "complete": not closing,
@@ -289,6 +292,7 @@ async def run_agent(
                         outcome = result.summary
                         owed = "" if name == "plan_trial" else outcome.get("next", owed)
                         saved = saved or name == "remember_shop"
+                        mixed = mixed or name == "mix_recipe"
                         evidence.add_result(json.dumps(outcome, ensure_ascii=False))
                         yield {"type": "tool_done", **event, "data": result.data}
                         if result.waits and finish():
