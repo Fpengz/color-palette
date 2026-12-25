@@ -210,6 +210,7 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
         raise ToolError(str(exc), "formulation_failed") from exc
 
     used = [row for row in result["recipe"] if row["mass_kg"] > 0]
+    earlier = workspace.recipe
     workspace.recipe = LastRecipe(
         target=result["target"]["hex"], predicted=result["predicted"]["hex"], batch_kg=result["batch_kg"],
         delta_e_00=result["delta_e"], comparison_lab=result["comparison_lab"],
@@ -219,7 +220,9 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
     reach = result["target_reachability"]
     lab = result["comparison_lab"]
     gap = compare_lab(lab["target"], lab["predicted"])
-    shift = "" if gap["visibility"] == "hidden" else ", ".join(shifts(gap["delta_lab"]))
+    # Leave out an axis that nobody could see on its own.
+    shift = "" if gap["visibility"] == "hidden" else ", ".join(
+        shifts([value if abs(value) >= 0.5 else 0 for value in gap["delta_lab"]]))
     return ToolResult(
         summary={
             "target": result["target"]["hex"], "predicted": result["predicted"]["hex"],
@@ -233,7 +236,10 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
             if reach.get("status") == "reachable" else reach.get("summary"),
             "why": [reason["message"] for reason in reach.get("reasons", [])],
             "suggestions": [suggestion["message"] for suggestion in reach.get("suggestions", [])],
-            "note": "Uncalibrated digital estimate, not a production recipe",
+            "note": "Uncalibrated digital estimate, not a production recipe. Suggest one small trial. "
+            "Write material names exactly as given."
+            + (f" This is a separate batch from {earlier.target}. Never blend the two."
+               if earlier and earlier.target != result["target"]["hex"] else ""),
         },
         data=result,
     )

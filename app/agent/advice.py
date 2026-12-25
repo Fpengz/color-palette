@@ -52,9 +52,10 @@ def wrong_way(text: str, shifts: list[str]) -> bool:
 
 _RELEASE = re.compile(
     r"\b(?:proceed|ready|start|go ahead|use|suitable|move|begin|prepare)\b.{0,60}\bproduction\b"
+    r"|\bproceed with (?:this|the|these|both)\b"
     r"|\bno (?:further|more|additional) (?:action|trials?|tests?|testing|checks?)\b"
     r"|(?:可以|可|准备|开始|直接|用于|投入|进行)[^，。；]{0,12}(?<!试)生产|投产", re.IGNORECASE)
-_STILL_TESTING = re.compile(r"\b(?:not|never|before|until|cannot|after|first)\b|n't\b|不|别|未|前|后再|小样", re.IGNORECASE)
+_STILL_TESTING = re.compile(r"\b(?:not|never|before|until|cannot|after|first|estimates?|uncalibrated)\b|n't\b|不|别|未|前|后再|小样", re.IGNORECASE)
 
 
 def skips_trial(sentence: str) -> bool:

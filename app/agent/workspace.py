@@ -127,6 +127,7 @@ class Workspace(BaseModel):
             evidence.add_color(self.recipe.target)
             evidence.add_color(self.recipe.predicted)
             evidence.kilograms.append(self.recipe.batch_kg)
+            evidence.results.append(self.recipe.delta_e_00)
             evidence.kilograms.extend(dose.mass_kg for dose in self.recipe.ingredients)
             evidence.percentages.extend(d.percentage for d in self.recipe.ingredients if d.percentage is not None)
 

@@ -52,6 +52,8 @@ Answers are checked too. A mass, percentage, ratio or machine setting is shown o
 came from you or from a recipe. A color difference is never a dose: “reduce carbon black by
 1.2” is left out even when the sample is 1.2 too dark. A note says when something was left out.
 
+A ΔE00 with decimals is shown only if a tool, a saved trial or you gave it.
+
 Chromix also calculates which way a color misses its target, so the model does not have to
 guess. If you ask what to try next, advice appears only after the trial has been planned.
 Advice that would make the color worse, or send an estimate to production, is removed and

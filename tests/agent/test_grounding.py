@@ -206,3 +206,16 @@ def test_a_ratio_may_restate_two_known_masses_in_the_same_sentence():
     assert not evidence.supports("Double the black.")
     assert not evidence.supports("From 5 kg to 10 kg, use three quarters of the black.")
     assert not evidence.supports("Going from 5 kg to 15 kg, add 300% more black.")
+
+
+@pytest.mark.parametrize("text,supported", [
+    ("当前颜色的ΔE00值为3.4，属于轻微偏移。", False), ("The ΔE00 is 7.9, a slight shift.", False),
+    ("It is off by about 7.9 ΔE.", False), ("色差约为 4.2。", False), ("**ΔE00: 3.4** is easy to see.", False),
+    ("ΔE00 是 3.3。", True), ("**ΔE00: 3.31** is easy to see.", True), ("The sample is **3.3 ΔE00** away.", True),
+    ("A ΔE00 value of less than 1.5 is hard to see.", True), ("ΔE00 大于 2.5 通常可见。", True),
+    ("A ΔE of 1 is small.", True), ("The sample is darker.", True), ("Use 3.4 kg of resin.", True),
+])
+def test_a_color_difference_must_come_from_a_tool(text, supported):
+    evidence = Evidence()
+    evidence.add_result('{"delta_e_00": 3.306, "sample_lab": [57.2, 0.8, 4.1]}')
+    assert evidence.supports_difference(text) is supported

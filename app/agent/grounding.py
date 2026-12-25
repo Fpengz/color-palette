@@ -30,6 +30,15 @@ def _shortens(written: str, value: float) -> bool:
     return gap <= 0.5 * 10**-decimals + 1e-9 and (decimals > 1 or gap <= 0.05 * abs(value) + 1e-9)
 
 
+_DELTA_E = r"(?:(?:[Δ∆]|delta[\s-]?)E(?:\*?\s?(?:00|2000|76|ab))?(?!\d)|colou?r difference|色差)"
+# "ΔE00 is 3.3", "ΔE00 从 3.31" and "off by 3.3 ΔE". Whole numbers are left to general explanations.
+_DIFFERENCE = re.compile(
+    rf"{_DELTA_E}\s*(?:values?|值)?[\s:：=(（]*(?:(?:is|was|of|at|about|around|only|from|now|为|是|约|大约|只有|从|由)\s*)*(\d+\.\d+)"
+    rf"|(\d+\.\d+)\s*(?:units? of |个)?\s*{_DELTA_E}", re.IGNORECASE)
+_GENERAL = re.compile(
+    r"\b(?:less|more|greater|smaller) than\b|\b(?:below|above|under|over|between|usually|generally|typically|noticeable|"
+    r"tolerance|threshold)\b|[<>≤≥]|小于|大于|低于|高于|超过|以上|以下|以内|之间|通常|一般|容差|公差|阈值", re.IGNORECASE)
+
 _TARGET = re.compile(r"\b(?:target|standard|reference|master)\b|目标|标准|标样|参考", re.IGNORECASE)
 _SAMPLE = re.compile(
     r"\b(?:sample|measured|plaque|chip|trial|batch|came out|we got|ours?)\b|样品|样板|小样|实测|测得|打出|板子", re.IGNORECASE)
@@ -164,6 +173,18 @@ class Evidence:
             all(math.isclose(a, b, abs_tol=1e-6) for a, b in zip(lab, row[start:start + size], strict=True))
             for row in self.values for start in range(len(row) - size + 1)
         )
+
+    def supports_difference(self, sentence: str) -> bool:
+        """Reject a color difference that no tool, trial or message gave. General statements pass."""
+        if _GENERAL.search(sentence):
+            return True
+        known = [*self.results, *(value for values in self.values for value in values)]
+        for match in _DIFFERENCE.finditer(re.sub(r"[*_`]", "", sentence)):
+            written = match[1] or match[2]
+            rounding = 0.5 * 10 ** -len(written.partition(".")[2]) + 1e-9
+            if not any(abs(float(written) - abs(value)) <= rounding for value in known):
+                return False
+        return True
 
     def topic_of(self, sentence: str) -> Topic | None:
         return topic_of(self._named(sentence))

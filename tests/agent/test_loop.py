@@ -370,8 +370,8 @@ def test_a_recipe_says_which_way_the_prediction_misses():
         calls(("mix_recipe", {"target": "#0C5A5C", "amount": 1, "unit": "kg"})), says("Done."),
     ])
     result = json.loads(requests[1]["messages"][-1]["content"])
-    target, predicted = (sum(int(result[key][i:i + 2], 16) for i in (1, 3, 5)) for key in ("target", "predicted"))
-    assert ("lighter" if predicted > target else "darker") in result["direction"]
+    # These materials cannot reach the teal. The tiny difference in lightness is left out.
+    assert result["direction"] == "the predicted color is redder, yellower than the target"
     assert result["how_visible"]
 
 
@@ -403,3 +403,21 @@ def test_advice_that_would_make_the_color_worse_is_rewritten_once():
         measured, calls(("plan_trial", {})), says("It is easy to see. Add black."), says("Measure again. Add black."),
     ])
     assert "Add black" not in json.dumps(events) and events[-1]["type"] == "done"
+
+
+def test_an_invented_color_difference_is_replaced_by_a_calculated_one():
+    events, requests = run("How bad is it?", [
+        says("The ΔE00 is 7.9."), calls(("compare_colors", {})), says("The ΔE00 is 1.0."),
+    ], workspace={"readings": {"target": [50, 1, 1], "measured": [49, 1, 1]}})
+    assert events[-1]["answer"] == "The ΔE00 is 1.0."
+    assert "7.9" not in json.dumps([event for event in events if event["type"] in ("text", "done")])
+    assert "Call compare_colors" in requests[1]["messages"][-1]["content"]
+
+
+def test_two_recipes_are_kept_apart():
+    _, requests = run("I need 1 kg each of #D8503F and #214E9C", [
+        calls(("mix_recipe", {"target": "#D8503F", "amount": 1})), calls(("mix_recipe", {"target": "#214E9C", "amount": 1})),
+        says("Both are estimates."),
+    ])
+    assert "Never blend" not in requests[1]["messages"][-1]["content"]
+    assert "separate batch from #D8503F" in requests[2]["messages"][-1]["content"]

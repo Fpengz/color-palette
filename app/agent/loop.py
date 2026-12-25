@@ -44,6 +44,12 @@ _SAVED = re.compile(
     r"|我?(?:会|已经?|将)(?:为您|帮您)?(?:记住|记下|保存)|已记录", re.IGNORECASE)
 
 
+_NO_AMOUNT = (
+    "The operator did not see the part with an amount or setting, because nobody supplied that number. "
+    "In one or two sentences, say that only a small trial can show it, and what to change first. Give no number."
+)
+
+
 def _follow_up(text: str, shown: str, owed: str, saved: bool, asked: str, withheld: int) -> str:
     """Say what a finished turn still lacks, or nothing when it can stand."""
     if owed:
@@ -54,17 +60,14 @@ def _follow_up(text: str, shown: str, owed: str, saved: bool, asked: str, withhe
             "supplied. Answer again without it."
         )
     if withheld:
-        return (
-            "The operator did not see the part with an amount or setting, because nobody supplied that number. "
-            "In one or two sentences, say that only a small trial can show it, and what to change first. Give no number."
-        )
+        return _NO_AMOUNT
     if not saved and _SAVED.search(shown):
         return (f"Nothing was saved yet. The operator said: {json.dumps(asked[:300], ensure_ascii=False)}. "
                 "Call remember_shop now with that fact. Only if it is for a single batch, say that you did not save it.")
     if _PROMISE.search(shown):
         return (
             "You said you would do something but called no tool. Call it now, or call ask_user for what is missing. "
-            "If no tool can do it, say so and give the next step."
+            "If no tool can do it, say so. Only a small trial can show an amount. Give the next step."
         )
     return ""
 
@@ -194,6 +197,11 @@ async def run_agent(
                         "The recipe is an uncalibrated estimate. Say in one sentence to make and measure one small trial first."
                     )
                     return True
+                if not evidence.supports_difference(sentence):
+                    misled, reason = sentence, (
+                        "No tool gave that color difference. Call compare_colors for the readings, then answer with its number."
+                    )
+                    return True
                 return bool(_INTERNAL.search(sentence))
 
             grounded = GroundedText(evidence, hide)
@@ -224,6 +232,7 @@ async def run_agent(
                 corrected = True
                 reminder = (
                     f"The operator did not see this sentence: {json.dumps(misled.strip(), ensure_ascii=False)} {reason}"
+                    + (" " + _NO_AMOUNT if grounded.withheld else "")
                 )
             elif not (reply.calls or closing or reminded):
                 # Small models often stop one step early. Ask once, so a stubborn model still ends.
