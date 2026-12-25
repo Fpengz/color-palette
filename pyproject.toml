@@ -3,7 +3,8 @@ name = "chromix"
 version = "0.1.0"
 description = "Local shade records and color tools for plastics compounding"
 readme = "README.md"
-requires-python = ">=3.12"
+# onnxruntime has no build for 3.15 yet.
+requires-python = ">=3.12,<3.15"
 dependencies = [
     "fastapi>=0.116.1",
     "httpx>=0.28.1",
