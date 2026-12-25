@@ -59,6 +59,7 @@ guess. If you ask what to try next, or how much to add, advice appears only afte
 been planned. No tool calculates how much to add, so the answer says what to change first.
 Advice that would make the color worse, or send an estimate to production, is removed and
 written again. If an answer about a recipe does not mention a trial, Chromix adds that itself.
+If a Chinese answer translates a material's name beside its dose, Chromix puts your own name back.
 
 The check reads English and Chinese wording. It can miss an unusual phrase or leave out a
 correct sentence, and it does not judge advice given in words. Try every suggestion on a
