@@ -136,7 +136,7 @@ def test_correction_recipe_locks_a_measurable_mass() -> None:
 
 def test_cost_is_secondary_to_a_declared_color_tolerance() -> None:
     ingredients = [
-        Ingredient("Expensive black", parse_hex("#000000"), 1, cost_per_kg=10),
+        Ingredient("Expensive black", parse_hex("#202020"), 1, cost_per_kg=10),
         Ingredient("Cheap white", parse_hex("#FFFFFF"), 1, cost_per_kg=1),
     ]
 
@@ -185,11 +185,17 @@ def test_default_interface_materials_match_reachable_targets(target: str) -> Non
     assert result["delta_e"] < 0.5
 
 
-def test_minimum_dose_search_stays_accurate_on_a_full_palette() -> None:
-    """Enumerating every subset of 12 materials swamped the screening cascade.
+@pytest.mark.parametrize("target", ["#7A5544", "#8B5A3C", "#808080"])
+@pytest.mark.parametrize("accelerated", [True, False])
+def test_minimum_dose_search_stays_accurate_on_a_full_palette(
+    target: str, accelerated: bool, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A normal install has no compiled solver, so its recipes must be as good.
 
-    That search scored ΔE00 4.38 here; the capped search scores about 2.2.
+    With an unscaled objective these scored ΔE00 6.30, 6.27 and 4.00 without it.
     """
+    if not accelerated:
+        monkeypatch.setattr("app.formulation.digital.load_solver", lambda: None)
     palette = [
         "#EFE9DB", "#121416", "#D92F26", "#F2B92F", "#214E9C", "#FFFFFF",
         "#2F8F5B", "#8A2BE2", "#FF8C00", "#00CED1", "#A0522D", "#708090",
@@ -197,10 +203,10 @@ def test_minimum_dose_search_stays_accurate_on_a_full_palette() -> None:
     ingredients = [Ingredient(f"M{index}", parse_hex(color), 100, 2, 4) for index, color in enumerate(palette)]
 
     result = optimize_recipe(
-        "#7A5544", 100, ingredients, RecipeConstraints(minimum_dose_kg=0.5, scale_increment_kg=0.1)
+        target, 100, ingredients, RecipeConstraints(minimum_dose_kg=0.5, scale_increment_kg=0.1)
     )
 
-    assert result["delta_e"] < 3.0
+    assert result["delta_e"] < 0.5
     assert sum(row["mass_kg"] > 0 for row in result["recipe"]) <= 4
 
 
@@ -218,6 +224,16 @@ def test_cost_optimization_searches_for_the_cheapest_feasible_recipe() -> None:
     assert result["optimization_objective"] == "lowest_cost_within_color_tolerance"
     assert result["total_cost"] == pytest.approx(1.0)
     assert result["delta_e"] <= 3
+
+
+def test_rounding_to_the_scale_keeps_a_small_batch_close() -> None:
+    """The solver wants less black than one scale step, but none at all is worse."""
+    result = optimize_recipe("#888888", 1, [
+        Ingredient("Black", parse_hex("#000000"), 1), Ingredient("White", parse_hex("#FFFFFF"), 1),
+    ])
+
+    assert result["recipe"][0]["mass_kg"] == pytest.approx(0.0001)
+    assert result["total_mass_kg"] == pytest.approx(1)
 
 
 def test_minimum_dose_does_not_hide_a_valid_five_material_recipe() -> None:

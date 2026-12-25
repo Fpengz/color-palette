@@ -40,10 +40,13 @@ from app.native import load_solver
 
 MODEL_VERSION = "digital-km-prototype-v1"
 CALIBRATION_STATUS = "uncalibrated"
-OPTIMIZER_VERSION = "slsqp-refine-rust-screen-v7"
+OPTIMIZER_VERSION = "slsqp-refine-rust-screen-v8"
 MAX_RANDOM_STARTS = 18
 EARLY_STOP_DELTA_E = 0.05
 MAX_ALTERNATIVES = 3
+# Moving one scale step must gain at least this much, or the simpler recipe stays.
+ROUNDING_GAIN_DELTA_E = 0.02
+MAX_ROUNDING_MOVES = 12
 FULL_SEARCH_MAXITER = 350
 # Screening only has to rank active sets, so it converges loosely.
 SCREEN_MAXITER = 60
@@ -385,6 +388,43 @@ def optimize_recipe(
     else:
         best = min(candidates, key=color_rank)
     masses, _, _, _, best_status, best_continuous_delta_e = best
+
+    def improve_rounding(start: np.ndarray) -> np.ndarray:
+        """Move single scale steps between materials while the match gets clearly better.
+
+        A strong pigment in a small batch may need only a few steps, so rounding each
+        dose to the nearest step can cost more color than the solver gained.
+        """
+        current = start
+        distance = delta_e_2000(target_lab, _mixed_lab(current / batch_kg, ingredient_ks))
+        for _ in range(MAX_ROUNDING_MOVES):
+            choices = []
+            for giver in range(len(ingredients)):
+                for taker in range(len(ingredients)):
+                    if giver == taker or current[giver] <= 0:
+                        continue
+                    moved = current.copy()
+                    moved[giver] = max(0.0, moved[giver] - prepared_constraints.scale)
+                    moved[taker] += prepared_constraints.scale
+                    if moved[taker] > available_kg[taker] + 1e-9:
+                        continue
+                    try:
+                        prepared_constraints.validate_masses(
+                            moved, ingredients, batch_kg, constraints.preferred_ingredient_count)
+                    except ValueError:
+                        continue
+                    choices.append((delta_e_2000(target_lab, _mixed_lab(moved / batch_kg, ingredient_ks)), moved))
+            if not choices:
+                break
+            closest, moved = min(choices, key=lambda choice: choice[0])
+            if closest > distance - ROUNDING_GAIN_DELTA_E:
+                break
+            current, distance = moved, closest
+        return current
+
+    # A cheaper recipe within the tolerance was asked for, so do not trade cost for color.
+    if optimization_objective != "lowest_cost_within_color_tolerance":
+        masses = improve_rounding(masses)
 
     predicted_rgb = _mixed_rgb(masses / batch_kg, ingredient_ks)
     predicted = Color(*np.rint(predicted_rgb).astype(int).tolist())
