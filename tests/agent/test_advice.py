@@ -9,7 +9,7 @@ DARK = ["darker", "redder", "yellower"]
 
 @pytest.mark.parametrize("text", [
     "建议调暗一些，减少黄色，增加一点蓝色。", "下一轮增加一点黑色颜料。", "减少白色颜料的用量。",
-    "Try a little more black.", "Make the sample a bit darker.", "Reduce the white pigment.", "Add some yellow.",
+    "Try a little more black.", "Make the sample a bit darker.", "Reduce the white pigment.", "Add some yellow.", "Increase the redness.",
 ])
 def test_advice_that_makes_it_worse_is_caught(text):
     assert wrong_way(text, DARK)

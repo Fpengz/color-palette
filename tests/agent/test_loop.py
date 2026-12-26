@@ -11,6 +11,7 @@ from app.agent.loop import run_agent
 from app.agent.model_client import ModelClient
 from app.agent.toolbox import SPECS, Session
 from app.agent.workspace import Workspace
+from app.color.guidance import STEPS
 
 INVENTORY = [
     {"name": "Resin", "color": "#EFE9DB", "available_kg": 230, "resin": True}, {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10},
@@ -514,6 +515,108 @@ def test_a_question_about_machine_settings_is_not_led_on(ask, told):
     _, requests = run(ask, [says("I cannot give that setting.")])
     messages = [message["content"] for message in requests[0]["messages"]]
     assert messages[-1] == ask and ("supplier's data sheet" in messages[-2]) is told
+
+
+@pytest.mark.parametrize("workspace,told", [({}, True), ({"readings": {"target": [60, 0, 2], "measured": [57, 1, 4]}}, False)])
+def test_a_complaint_without_readings_comes_with_what_to_ask(workspace, told):
+    ask = "客户说我的件偏黄，我不懂颜色，该怎么办？"
+    _, requests = run(ask, [says("请用同一台测色仪测量客户的样品和您的件。")], workspace=workspace)
+    messages = [message["content"] for message in requests[0]["messages"]]
+    assert messages[-1] == ask and ("same color meter" in messages[-2]) is told
+
+
+COMPLAINT = {"question": "The customer says my part looks too yellow. What do I do?", "answer": "Please measure both."}
+BOTH = {"palette": {"colors": [{"hex": "#58595B"}, {"hex": "#F2E8CB"}, {"hex": "#EDECE3"}]}}
+
+
+@pytest.mark.parametrize("ask,arguments", [
+    ("customer 92.1 -0.5 3.2, mine 90.8 0.1 8.9", {"target": "92.1 -0.5 3.2", "sample": "90.8 0.1 8.9"}),
+    ("The third is the customer's, the second is mine", {"target": "the third one", "sample": "swatch 2"}),
+    ("第三个是客户的，第二个是我的", {"target": "第三个", "sample": "第二个"}),
+    # A small model may mix the two up, so the operator's words decide.
+    ("The third is the customer's, the second is mine", {"target": "swatch 2", "sample": "swatch 3"}),
+    ("3 and 2", {"target": "swatch 1", "sample": "swatch 3"}),
+    ("我的件 90.8 0.1 8.9，客户的样品 92.1 -0.5 3.2", {"target": "90.8 0.1 8.9", "sample": "92.1 -0.5 3.2"}),
+])
+def test_the_values_for_a_complaint_lead_to_the_next_trial(ask, arguments):
+    events, requests = run(ask, [
+        calls(("compare_colors", arguments)), calls(("plan_trial", {})), says("Try a little less yellow first."),
+    ], history=[COMPLAINT], workspace=BOTH)
+    seen, plan = (json.loads(request["messages"][-1]["content"]) for request in requests[1:])
+    assert "yellower" in seen["direction"] and "Call plan_trial now" in seen["next"] and "too yellow" in plan["steps"][2]
+    assert events[-1]["complete"]
+
+
+@pytest.mark.parametrize("history,theirs,ours", [([COMPLAINT], "the customer's sample", "your part"), ((), "the target", "the sample")])
+def test_an_answer_to_a_complaint_says_whose_sample_is_meant(history, theirs, ours):
+    _, requests = run("customer 92.1 -0.5 3.2, mine 90.8 0.1 8.9. What should I change?", [
+        calls(("compare_colors", {"target": "92.1 -0.5 3.2", "sample": "90.8 0.1 8.9"})), calls(("plan_trial", {})), says("Try less yellow first."),
+    ], history=history)
+    seen, plan = (json.loads(request["messages"][-1]["content"]) for request in requests[1:])
+    assert seen["direction"] == f"{ours} is darker, redder, yellower than {theirs}"
+    assert plan["steps"][2].startswith(f"{ours.capitalize()} is too yellow")
+
+
+def test_an_answer_never_calls_the_operators_part_its_own():
+    events, _ = run("客户的 92.1 -0.5 3.2，我的件 90.8 0.1 8.9", [
+        calls(("compare_colors", {"target": "92.1, -0.5, 3.2", "sample": "90.8, 0.1, 8.9"})), says("我的件比客户的样品更黄。")])
+    assert events[-1]["answer"] == "您的件比客户的样品更黄。"
+
+
+def test_a_direction_nobody_can_see_is_left_out():
+    _, requests = run("Target 52.1, -0.4, -1.2, sample 50.8, -0.2, 0.3. What next?", [
+        calls(("compare_colors", {"target": "52.1, -0.4, -1.2", "sample": "50.8, -0.2, 0.3"})), calls(("plan_trial", {})), says("Try less yellow first.")])
+    seen, plan = (json.loads(request["messages"][-1]["content"]) for request in requests[1:])
+    assert seen["direction"] == "the sample is darker, yellower than the target"
+    # The plan corrects one thing at a time, and nothing in it names a second one.
+    assert STEPS["correct_yellower"] in plan["steps"] and "dark" not in json.dumps(plan) and "L*" not in json.dumps(plan)
+
+
+def test_two_colors_on_a_screen_need_no_trial_without_a_complaint():
+    _, requests = run("Is the second color darker than the third?", [
+        calls(("compare_colors", {"target": "swatch 3", "sample": "swatch 2"})), says("Yes, a little.")], workspace=BOTH)
+    assert "next" not in json.loads(requests[1]["messages"][-1]["content"])
+
+
+@pytest.mark.parametrize("ask,arguments", [
+    ("I added the file you asked for.", {"target": "swatch 1", "sample": "swatch 2"}),
+    ("The third is the customer's", {"target": "swatch 3", "sample": "swatch 2"}),
+    ("我已添加你需要的文件。", {"target": "#58595B", "sample": "#F2E8CB"}),
+    # Two colors are named, but not whose they are.
+    ("Is the second color darker than the third?", {"target": "swatch 3", "sample": "swatch 2"}),
+    ("The left one is the customer's, the right one is mine", {"target": "left", "sample": "right"}),
+])
+def test_nobody_guesses_which_color_in_a_photo_is_the_part(ask, arguments):
+    events, requests = run(ask, [calls(("compare_colors", arguments)), says("Which one is yours?")], history=[COMPLAINT], workspace=BOTH)
+    assert kinds(events)[:2] == ["tool_start", "tool_error"]
+    assert "has not said clearly which color" in requests[1]["messages"][-1]["content"]
+
+
+@pytest.mark.parametrize("ask,arguments", [
+    ("I don't have a color meter", {"target": "the customer's sample", "sample": "my part"}),
+    ("mine is 90.8 0.1 8.9", {"target": "the customer's sample", "sample": "90.8 0.1 8.9"}),
+])
+def test_what_is_missing_for_a_complaint_is_never_a_color_code(ask, arguments):
+    _, requests = run(ask, [calls(("compare_colors", arguments)), says("Please send one photo of both.")], history=[COMPLAINT])
+    error = requests[1]["messages"][-1]["content"]
+    assert "same color meter" in error and "one photo of both" in error and "#RRGGBB" not in error
+
+
+def test_readings_still_count_with_a_photo_open():
+    ask = "The supplier measured both: sample 92.1 -0.5 3.2, ours 90.8 0.1 8.9"
+    _, requests = run(ask, [
+        calls(("compare_colors", {"target": "sample", "sample": "ours"})), calls(("compare_colors", {"target": "92.1 -0.5 3.2", "sample": "90.8 0.1 8.9"})),
+        calls(("plan_trial", {})), says("Try less yellow first."),
+    ], history=[COMPLAINT], workspace=BOTH)
+    assert "which number" not in json.dumps(requests[0]["messages"][-2]) and "copied into target or sample" in requests[1]["messages"][-1]["content"]
+    assert "your part is darker, redder, yellower" in requests[2]["messages"][-1]["content"]
+
+
+def test_a_color_is_never_compared_with_itself_after_a_complaint():
+    """Two similar parts can be one color in a photo. "No difference" would then be wrong."""
+    events, requests = run("They are both the third color", [
+        calls(("compare_colors", {"target": "swatch 3", "sample": "swatch 3"})), says("Please measure both.")], history=[COMPLAINT], workspace=BOTH)
+    assert "both parts as one color" in requests[1]["messages"][-1]["content"] and not events[-1]["facts"]
 
 
 def test_the_answer_uses_the_name_in_the_stock():

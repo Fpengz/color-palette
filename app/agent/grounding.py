@@ -15,6 +15,7 @@ from itertools import pairwise
 from app.agent.amounts import (
     HEX, MARKER, NUMBER, READING, UNITS, Amount, Topic, amounts, clean, color_as_dose, masses, numbers, plain, topic_of,
 )
+from app.agent.swatches import APART, theirs_first
 
 _SCALING = re.compile(r"\b(?:double|twice|half|halve)\b|加倍|翻倍|两倍|一半|减半", re.IGNORECASE)
 # A material named only "Red" cannot be told apart from the color.
@@ -41,7 +42,12 @@ _GENERAL = re.compile(
 
 _TARGET = re.compile(r"\b(?:target|standard|reference|master)\b|目标|标准|标样|参考", re.IGNORECASE)
 _SAMPLE = re.compile(
-    r"\b(?:sample|measured|plaque|chip|trial|batch|came out|we got|ours?)\b|样品|样板|小样|实测|测得|打出|板子", re.IGNORECASE)
+    r"\b(?:sample|measured|plaque|chip|trial|batch|came out|we got|ours?|my|mine)\b"
+    r"|样品|样板|小样|实测|测得|打出|板子|我的|我们|自己|产品|成品|零件", re.IGNORECASE)
+# "The customer's sample" is the target, although it is called a sample.
+_THEIRS = re.compile(
+    r"\b(?:(?:customer|client)(?:'?s'?)?|(?:(?:customer|client)'?s'?|their) \w+|their) (?:sample|plaque|chip|part|piece|panel)s?\b"
+    r"|(?:客户|客人|对方|他们)(?:给|提供|送来?|寄来?|要)?的?(?:标准)?(?:样[品板件]?|小样|板子|产品|零件|件)", re.IGNORECASE)
 _JOINED = re.compile(r"[\s,;:/()（）、]*(?:vs\.?|versus|and|with|to|和|跟|与|对比)?[\s,;:/()（）、]*(?:lab)?[\s:(]*", re.IGNORECASE)
 
 
@@ -63,16 +69,20 @@ def target_first(text: str, first: str | tuple[float, ...], second: str | tuple[
 
     Labels decide. An unlabeled pair such as "A vs B" lists the target first.
     """
-    text = clean(text)
+    text = clean(text).replace("’", "'")
     a, b = _find(text, first), _find(text, second)
     if a is None or b is None or a == b:
         return None
     swapped = b < a
     if swapped:
         a, b = b, a
+    if (theirs := theirs_first(text, a, b)) is not None:
+        return theirs != swapped
     between = text[a[1]:b[0]]
     roles = []
     for part in (text[:a[0]], between):
+        # A label before "than" or in the sentence before does not belong to the value.
+        part = _THEIRS.sub(" target ", APART.split(part)[-1])
         target, sample = bool(_TARGET.search(part)), bool(_SAMPLE.search(part))
         roles.append(target if target != sample else None)
     early, late = roles

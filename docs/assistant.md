@@ -15,9 +15,14 @@ first page start the most common jobs:
 | Check a sample against its target | The three Lab values of the target and of the sample, from the same meter and settings |
 | Get a starting recipe | A target color, and a batch size if you have one |
 
-If something is missing, Chromix asks for it and says how to get it. After a comparison,
-it says how visible the difference is. **What should I try next?** gives a checklist for one
-small trial.
+If something is missing, Chromix asks for it and says how to get it. If a customer says a part
+is too yellow, for example, it asks you to measure the customer's sample and your part with the
+same meter. Without a meter, start with one photo of both side by side, then say which color
+is which by its number, such as “2 is the customer's, 3 is mine”. A photo only shows a clear
+difference. For a small one, the customer or the pigment supplier can measure both.
+
+After a comparison, Chromix says how visible the difference is. **What should I try next?**
+gives a checklist for one small trial.
 
 Clear requests such as “Mix 5 kg of #D8503F” or “Compare Lab 60, 0, 2 vs 57.2, 0.8, 4.1” run
 at once and work without a model. Anything else goes to the selected model, which can run
@@ -149,8 +154,8 @@ See the [operations guide](operations.md) for time limits and error messages.
 
 ### Score a model
 
-`evals/cases.json` holds 86 realistic requests in English and Chinese. Each is scored on the
-tools used, their inputs and the answer:
+`evals/cases.json` holds 96 realistic requests in English and Chinese, some of them replies to an
+earlier question. Each is scored on the tools used, their inputs and the answer:
 
 ```bash
 uv run python -m evals.agent --model qwen3:8b

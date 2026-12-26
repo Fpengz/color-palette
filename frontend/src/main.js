@@ -464,6 +464,8 @@ async function answerQuestion(text, step, file, controller) {
     return run(tasks);
   }
   if (file) {
+    // A photo sent as an answer may show two similar parts. Fewer colors would often merge them.
+    if (answering) request.colors = 8;
     const read = await run([/\.(csv|txt)$/i.test(file.name) ? "emission" : "viewer"]);
     if (!read) return;
   }
@@ -567,7 +569,8 @@ async function askAgent(text, matches, controller) {
     controller.agent = null;
     if (need) {
       const entry = appendChat("Chromix", answer);
-      if (need === "photo" || need === "spectrum") addUpload(entry);
+      // Without a color meter, a photo of both parts also answers a question about readings.
+      if (need === "photo" || need === "spectrum" || /photo|picture|[照图]片|拍照|合照|拍一?张/i.test(answer)) addUpload(entry);
     }
     if (withheld) appendChat("Chromix", t("doseWithheld"));
     if (truncated || !complete) appendChat("Chromix", t("agentPartial"));
@@ -1045,11 +1048,11 @@ async function searchProducts(signal, explicit) {
   }
 }
 
-async function inlineViewer(file, signal) {
+async function inlineViewer(file, signal, colors = 5) {
   if (file) {
     const form = new FormData();
     form.append("file", file);
-    form.append("colors", "5");
+    form.append("colors", colors);
     const extraction = await toolPost("/api/extract", form, signal, "couldNotAnalyze");
     const { palette } = extraction;
     loadViewer({ file, extraction, source: "full_frame" });
@@ -1100,7 +1103,7 @@ async function performStep(step, request, file, signal, completed) {
   const csv = /\.(csv|txt)$/i.test(file?.name);
   switch (step) {
     case "viewer":
-      return inlineViewer(csv ? null : file, signal);
+      return inlineViewer(csv ? null : file, signal, request.colors);
     case "emission":
       return inlineSpectrum(csv ? file : null, request, signal);
     case "formula":

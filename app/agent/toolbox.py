@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from app.agent.amounts import HEX, NUMBER, clean
 from app.agent.grounding import Evidence, grounded, masses, numbers
+from app.agent.swatches import swatch_number, told_apart
 from app.agent.workspace import Dose, LastRecipe, ShopFact, Workspace
 from app.api.schemas.formulation import MixRequest
 from app.api.schemas.lab import LabComparison
@@ -30,7 +31,8 @@ _ASKS_AMOUNT = re.compile(
     r"|[加减降添][^，。？?]{0,8}(?:多少|几)|百分之几", re.IGNORECASE)
 _ASKS_NEXT = re.compile(
     r"\bwhat(?:'s| is| should| do| can| would)?\b[^.?!]{0,30}\b(?:next|try|change|adjust)\b|\bnext (?:step|trial|sample|move)"
-    r"|\bhow (?:should|do|can) (?:we|i) (?:adjust|correct|fix|change)|下一|接下来|下步|怎么(?:调|改|试)|如何(?:调|改)", re.IGNORECASE)
+    r"|\bhow (?:should|do|can) (?:we|i) (?:adjust|correct|fix|change)|\bwhat (?:do|should|can) (?:we|i) do\b"
+    r"|下一|接下来|下步|怎么[调改试办处]|如何[调改处]", re.IGNORECASE)
 KILOGRAMS = {"kg": 1.0, "g": 0.001, "lb": 0.45359237, "tonne": 1000.0, "jin": 0.5}
 
 
@@ -73,15 +75,21 @@ class Session:
     evidence: Evidence = field(default_factory=Evidence)
     # What the operator typed for this run, without earlier turns.
     request: list[str] = field(default_factory=list)
+    # Someone complained about a part. Readings sent on request still have to lead to advice.
+    complaint: bool = False
     # How the sample misses its target, once a trial is planned. Advice must not add to it.
     shifts: list[str] = field(default_factory=list)
+
+    def names(self) -> tuple[str, str]:
+        """Name the target and the sample. After a complaint, "the sample" could also mean the customer's."""
+        return ("the customer's sample", "your part") if self.complaint else ("the target", "the sample")
 
     def next_step(self) -> dict:
         """Remind the model to plan a trial for "what next?" and for "how much should I add?"."""
         if any(asks_amount(text) for text in self.request):
             return {"next": "The operator asked how much to add or remove, which no tool can calculate. Call plan_trial now. "
                             "Then say what to change first, and that only a small trial can show how much."}
-        if any(_ASKS_NEXT.search(text) for text in self.request):
+        if self.complaint or any(_ASKS_NEXT.search(text) for text in self.request):
             return {"next": "The operator asked what to do next. Call plan_trial now, before you answer."}
         return {}
 
@@ -138,10 +146,8 @@ def color_of(reference: str, session: Session) -> str:
                 f"{color} was not given by the operator or a tool. Use their color, a swatch number, or ask_user."
             )
         return color
-    number = re.fullmatch(r"(?:swatch|colou?r)?\s*#?\s*(\d{1,2})", text, re.IGNORECASE)
-    if number:
+    if (index := swatch_number(text)) is not None:
         colors = workspace.palette.colors if workspace.palette else []
-        index = int(number[1])
         if not 1 <= index <= len(colors):
             raise ToolError(f"There is no swatch {index}. The palette has {len(colors)} swatches.")
         return colors[index - 1].hex.upper()
@@ -182,6 +188,11 @@ def _check_batch(kilograms: float | None, session: Session) -> None:
             f"The operator did not give a batch of {given}. Their request says {written}. Use that, in their own unit. "
             "If it is not the batch size, call ask_user with need 'amount'."
         )
+
+
+def _visible_shifts(delta_lab: list[float]) -> list[str]:
+    """Name how a color misses its target, without an axis that nobody could see on its own."""
+    return shifts([value if abs(value) >= 0.5 else 0 for value in delta_lab])
 
 
 async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
@@ -241,9 +252,7 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
         _support(reason["params"], evidence)
     lab = result["comparison_lab"]
     gap = compare_lab(lab["target"], lab["predicted"])
-    # Leave out an axis that nobody could see on its own.
-    shift = "" if gap["visibility"] == "hidden" else ", ".join(
-        shifts([value if abs(value) >= 0.5 else 0 for value in gap["delta_lab"]]))
+    shift = "" if gap["visibility"] == "hidden" else ", ".join(_visible_shifts(gap["delta_lab"]))
     return ToolResult(
         summary={
             "target": result["target"]["hex"], "predicted": result["predicted"]["hex"],
@@ -314,6 +323,38 @@ def _side(value: str, other: str, session: Session) -> tuple[str, str | tuple[fl
     return "hex", color_of(value, session)
 
 
+def _told_colors(session: Session) -> tuple[str, str] | None:
+    """Return the photo colors that the operator called the customer's and their own."""
+    palette = session.workspace.palette
+    colors = {number: color.hex.upper() for number, color in enumerate(palette.colors, 1)} if palette else {}
+    told = [tuple(map(colors.get, pair)) for pair in map(told_apart, session.request) if pair]
+    return told[-1] if told and None not in told[-1] else None
+
+
+def _given(value: str, session: Session) -> bool:
+    """Tell whether a value is a reading, or a color code that the operator typed."""
+    codes, typed = ({code.upper() for text in texts for code in HEX.findall(clean(text))} for texts in ([value], session.request))
+    return codes <= typed if codes else len(numbers(value)) == 3
+
+
+def _parts_in_photo(args: CompareInput, session: Session) -> tuple[str, str]:
+    """Take the two parts of a complaint from an open photo. A guess at which color is whose could reverse the advice."""
+    _require_typed(session, tuple(numbers(args.target)), tuple(numbers(args.sample)))
+    if session.workspace.palette is None or any(_LAB.search(clean(text)) for text in session.request):
+        raise ToolError("The comparison needs the customer's sample and the operator's own part. Call ask_user with need 'readings' for what "
+                        "is missing: the three numbers L, a and b of each, from the same color meter. Without a meter, one photo of both "
+                        "side by side in even light also helps. Do not ask for a color code.")
+    told = _told_colors(session)
+    if told is None:
+        raise ToolError("The operator has not said clearly which color in the photo is which. Call ask_user with need 'other' and ask: "
+                        "Under the photo, which number is the customer's sample, and which number is your own part? "
+                        'Please write it like this: "1 is the customer\'s, 2 is mine".')
+    if told[0] == told[1]:
+        raise ToolError("The photo shows both parts as one color, so it cannot show their difference. Call ask_user with need 'readings'. "
+                        "Say that this takes a color meter, and that the customer or the pigment supplier can measure both.")
+    return told
+
+
 async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
     workspace = session.workspace
     colors = None
@@ -325,11 +366,14 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
     elif args.target is None or args.sample is None:
         raise ToolError("Give both target and sample, or neither to use the current readings.")
     else:
-        (kind, target), (other, sample) = _side(args.target, args.sample, session), _side(args.sample, args.target, session)
-        if kind != other:
-            raise ToolError("A measured Lab reading cannot be compared with a screen color. Use two of the same kind.")
+        if session.complaint and workspace.readings is None and not (_given(args.target, session) and _given(args.sample, session)):
+            kind, (target, sample) = "hex", _parts_in_photo(args, session)
+        else:
+            (kind, target), (other, sample) = _side(args.target, args.sample, session), _side(args.sample, args.target, session)
+            if kind != other:
+                raise ToolError("A measured Lab reading cannot be compared with a screen color. Use two of the same kind.")
         # A swapped pair would reverse every correction, so the operator's wording decides.
-        if session.evidence.target_first(target, sample) is False:
+        if _told_colors(session) == (sample, target) or session.evidence.target_first(target, sample) is False:
             target, sample = sample, target
         digital = kind == "hex"
         if digital:
@@ -348,8 +392,9 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
     session.evidence.add_reading(readings.target)
     session.evidence.add_reading(readings.measured)
     # Name both sides: the order may differ from the one the model passed in.
-    first, second = colors or ("the target", "the sample")
-    shift = ", ".join(shifts(result["delta_lab"]))
+    typed = any(HEX.search(clean(text)) for text in session.request)
+    first, second = colors if colors and (typed or not session.complaint) else session.names()
+    shift = ", ".join(_visible_shifts(result["delta_lab"]))
     return ToolResult(
         summary={
             **({"target": first, "sample": second} if colors else {}),
@@ -357,9 +402,10 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
             "delta_e_00": round(result["delta_e_00"], 3),
             "how_visible": VISIBILITY[result["visibility"]],
             "sample_minus_target": [round(v, 3) for v in result["delta_lab"]],
-            "direction": f"{second} is {shift} than {first}" if shift else "No difference",
+            "direction": f"{second} is {shift} than {first}" if shift else "No visible difference, so name no direction",
             "source": "screen colors" if digital else "measured readings",
-            **({} if digital else session.next_step()),
+            # Two colors on a screen need no trial, but two parts in one photo do.
+            **({} if digital and not session.complaint else session.next_step()),
         },
         data={**readings.model_dump(), **result, "digital": digital, "colors": colors},
     )
@@ -411,7 +457,8 @@ async def plan_trial(args: NoInput, session: Session) -> ToolResult:
             "delta_e_00": round(difference["delta_e_00"], 2), "how_visible": VISIBILITY[difference["visibility"]],
             **({"how_much_to_change": "Only a small trial can show how much. Say so."}
                if any(map(asks_amount, session.request)) else {}),
-            "steps": [STEPS[step] for step in result["steps"]], "directions": result["directions"],
+            # The steps correct the largest shift only. A list of every shift led to advice to change two things at once.
+            "steps": [STEPS[step].replace("The sample", session.names()[1].capitalize()) for step in result["steps"]],
             "note": "The operator sees this checklist. Name only the first correction, without an amount.",
         },
         data=result,

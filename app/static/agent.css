@@ -159,10 +159,13 @@ dialog .lab-assistant { padding:20px; margin:0; }
 .inline-result { border:1px solid var(--line); border-radius:16px; padding:18px; margin:14px 0 20px; white-space:pre-line; line-height:1.7; font-size:14px; }
 .inline-result strong { display:block; font-size:16px; margin-bottom:8px; }
 .inline-result img,.inline-result div>svg { display:block; width:100%; max-height:185px; object-fit:contain; border-radius:9px; background:var(--paper); margin:10px 0; }
-.inline-colors { display:flex; flex-wrap:wrap; gap:6px; margin:12px 0; }
-#chatLog .inline-colors>* { flex:1; min-width:78px; background:var(--paper); border:0; border-radius:9px; padding:0 0 6px; text-align:center; font-size:12px; overflow:hidden; }
+.inline-colors { display:grid; grid-template-columns:repeat(auto-fit, minmax(68px, 1fr)); gap:6px; margin:12px 0; counter-reset:color; }
+#chatLog .inline-colors>* { background:var(--paper); border:0; border-radius:9px; padding:0 0 6px; text-align:center; font-size:12px; overflow:hidden; }
 .inline-colors i { display:block; height:54px; margin-bottom:6px; border-radius:9px 9px 0 0; box-shadow:inset 0 0 0 1px #0000001a; }
 .inline-colors button:hover { outline:2px solid #747583; }
+/* The chat refers to the colors of a photo by number. */
+.inline-colors button { counter-increment:color; }
+.inline-colors button i::before { content:counter(color); display:block; width:18px; margin:5px; background:#fffffff0; color:#26262b; border-radius:6px; font-style:normal; font-weight:600; font-size:11px; line-height:18px; }
 #attachments { display:flex; flex-wrap:wrap; gap:5px; }
 #models { width:min(480px,94vw); }
 #modelForm { padding:22px 24px; font-size:14px; }

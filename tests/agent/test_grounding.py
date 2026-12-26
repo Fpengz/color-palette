@@ -193,6 +193,46 @@ def test_the_operators_wording_decides_which_value_is_the_target(text, expected)
     assert target_first(text, B, A) is (None if expected is None else not expected)
 
 
+@pytest.mark.parametrize("theirs,ours", [
+    ("客户的样品 {}", "我的件 {}"), ("客户样板 {}", "我们的 {}"), ("客户的标准样 {}", "我的零件 {}"), ("客户的 {}", "我的 {}"),
+    ("客户给的样 {}", "我们做的 {}"), ("客户：{}", "我的：{}"), ("客户的是 {}", "我们的是 {}"), ("对方的样品 {}", "自己的 {}"),
+    ("customer {}", "mine {}"), ("The customer's sample is {}", "my part is {}"), ("Customer sample: {}", "Our part: {}"),
+    ("Their sample {}", "our sample {}"), ("Client's approved sample {}", "We got {}"), ("theirs {}", "ours {}"),
+    ("My customer's sample is {}", "my part is {}"), ("Our client's sample: {}", "ours: {}"), ("Customer’s sample: {}", "mine: {}"), ("customers sample {}", "my sample {}"), ("我们客户的样品 {}", "我们的件 {}"),
+])
+def test_the_customers_sample_is_the_target(theirs, ours):
+    a, b = "60, 0, 2", "57.2, 0.8, 4.1"
+    assert target_first(f"{theirs.format(a)}, {ours.format(b)}", A, B) is True
+    assert target_first(f"{ours.format(b)}, {theirs.format(a)}", A, B) is True
+    assert target_first(f"{theirs.format(b)}, {ours.format(a)}", A, B) is False
+
+
+@pytest.mark.parametrize("text", [
+    "客户说我的样品 57.2, 0.8, 4.1，目标是 60, 0, 2", "客户说样品偏黄，样品 57.2, 0.8, 4.1，标准 60, 0, 2", "客户测的是 57.2, 0.8, 4.1，标准是 60, 0, 2",
+    "The customer says sample 57.2, 0.8, 4.1 is off, target 60, 0, 2", "The customer says our sample is off: 57.2, 0.8, 4.1, target 60, 0, 2", "The customer measured 57.2, 0.8, 4.1, the target is 60, 0, 2",
+    "Our target is 60, 0, 2 and we got 57.2, 0.8, 4.1", "My target 60, 0, 2, my part 57.2, 0.8, 4.1", "我们的标准 60, 0, 2，我的件 57.2, 0.8, 4.1",
+])
+def test_a_customer_who_is_only_mentioned_changes_nothing(text):
+    assert target_first(text, A, B) is True
+
+
+@pytest.mark.parametrize("text", [
+    "客户的样品和我的件分别是 60, 0, 2 和 57.2, 0.8, 4.1", "我的件和客户的样品分别是 57.2, 0.8, 4.1 和 60, 0, 2",
+    "My part and the customer's sample are 57.2, 0.8, 4.1 and 60, 0, 2", "60, 0, 2 是客户的，57.2, 0.8, 4.1 是我的", "样品 60, 0, 2，我的件 57.2, 0.8, 4.1",
+    "57.2, 0.8, 4.1 is mine, 60, 0, 2 is the customer's", "60, 0, 2 (customer), 57.2, 0.8, 4.1 (mine)", "The customer's sample is 60, 0, 2, we got 57.2, 0.8, 4.1",
+])
+def test_labels_after_the_values_or_in_a_list_count_too(text):
+    assert target_first(text, A, B) is True
+
+
+@pytest.mark.parametrize("text", [
+    "My part looks yellower than the customer's: 60, 0, 2 and 57.2, 0.8, 4.1", "My part is off. 60, 0, 2 vs 57.2, 0.8, 4.1",
+    "60, 0, 2 against our 57.2, 0.8, 4.1, the standard is lighter", "客户说我的件偏黄。60, 0, 2 和 57.2, 0.8, 4.1", "60, 0, 2，我的 57.2, 0.8, 4.1，标准浅一点",
+])
+def test_a_doubt_about_whose_value_it_is_is_left_to_the_model(text):
+    assert target_first(text, A, B) is None
+
+
 def test_colors_use_the_same_order():
     assert target_first("How different do #D8503F and #D0362B look?", "#D0362B", "#D8503F") is False
 

@@ -13,9 +13,10 @@ from contextlib import aclosing
 import httpx
 
 from app.agent.advice import skips_trial, trial_reminder, wrong_way
+from app.agent.complaint import complaint_note, is_open
 from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
-from app.agent.names import restore_names
+from app.agent.names import restore_names, your_part
 from app.agent.prompt import instructions
 from app.agent.resin import resin_answer, resin_note, support_resin_rule
 from app.agent.toolbox import SPECS, Session, ToolError, asks_amount, asks_setting, call
@@ -119,7 +120,8 @@ def _fit(messages: list[dict], room: int) -> list[dict]:
 def _conversation(history: list[dict], question: str, locale: str, style: str, workspace: Workspace) -> list[dict]:
     turns, size = [], 0
     questions = [*(turn["question"] for turn in history), question]
-    note = _NO_SETTING if asks_setting(question) else resin_note(questions, workspace, locale)
+    note = _NO_SETTING if asks_setting(question) else (
+        complaint_note(questions, workspace) or resin_note(questions, workspace, locale))
     for turn in reversed(history):
         answer = "\n".join(filter(None, [turn["facts"] and "Tool results: " + turn["facts"], turn["answer"]]))
         size += len(turn["question"]) + len(answer)
@@ -167,6 +169,7 @@ async def run_agent(
     evidence.scaling = False
     evidence.add_text(question, operator=True)
     session.request.append(question)
+    session.complaint = is_open(questions, workspace)
     messages = _conversation(history, question, locale, style, workspace)
     facts, done, answer = [], {}, resin_answer(questions, workspace, locale)
     if answer:
@@ -240,7 +243,7 @@ async def run_agent(
                         continue
                     else:
                         text = grounded.feed(item)
-                    text = restore_names(text, doses)
+                    text = your_part(restore_names(text, doses))
                     if text and not guessing:
                         shown += text
                         yield {"type": "text", "text": text}

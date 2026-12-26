@@ -2,6 +2,7 @@
 
 A small model turns "Ultramarine" into the name of another pigment. The dose beside
 the name tells which material is meant, so the text can carry the name in the stock.
+It also copies "my part" from the operator, although the assistant has no parts.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ _DOSE = re.compile(
     r"(?P<number>\d+\.\d{2,}|\d+\.\d(?=\s*(?:克|g)))\s*(?P<unit>公斤|千克|克|kg|g|[%％])", re.IGNORECASE)
 # Words before the name in a sentence, as in "配方使用天然树脂 95.92%".
 _LEAD = re.compile(r".*(?:使用了?|采用了?|包括|含有?|加入了?|添加了?|少量的?|需要?|以及|和|与|及|是|为)")
+_MY_PART = re.compile(r"我们?的(?=零?件|样[品件板]|产品|成品)")
 _NOT_A_NAME = re.compile(r"[批配制做样]|生成|总|共|^(?:公斤|千克|克)$|[占约]|比例|含量|用量|重量|质量")
 
 
@@ -50,3 +52,8 @@ def restore_names(text: str, doses: Iterable[Dose]) -> str:
         return match["name"][:start] + name + rest
 
     return _DOSE.sub(restore, text)
+
+
+def your_part(text: str) -> str:
+    """Give a part back to the operator where a model repeated their "我的件"."""
+    return _MY_PART.sub("您的", text)

@@ -13,7 +13,7 @@ _OPPOSITE |= {other: name for name, other in _OPPOSITE.items()}
 
 _COLORANTS = {
     "darker": r"black|dark|黑|深色", "lighter": r"white|titanium|白",
-    "redder": r"\bred\b|红", "greener": r"green|绿", "yellower": r"yellow|黄", "bluer": r"blue|蓝",
+    "redder": r"\bred(?:ness)?\b|红", "greener": r"green|绿", "yellower": r"yellow|黄", "bluer": r"blue|蓝",
 }
 _MOVES = {
     "darker": r"darken|调[暗深]|加深|压暗|变[暗深]", "lighter": r"lighten|brighten|调[亮浅]|提亮|变[亮浅]",

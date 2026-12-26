@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agent.names import restore_names
+from app.agent.names import restore_names, your_part
 from app.agent.workspace import Dose
 
 DOSES = [
@@ -34,3 +34,11 @@ def test_other_text_is_left_alone(text):
 def test_equal_doses_are_not_guessed():
     doses = [Dose(name="A-1", mass_kg=1, percentage=50), Dose(name="B-2", mass_kg=1, percentage=50)]
     assert restore_names("- 红 1 公斤", doses) == "- 红 1 公斤"
+
+
+@pytest.mark.parametrize("text,expected", [
+    ("我的件比客户的样品更黄。", "您的件比客户的样品更黄。"), ("我们的产品偏暗，客户的样品更亮。", "您的产品偏暗，客户的样品更亮。"),
+    ("我的建议是先做小样。", "我的建议是先做小样。"), ("您的零件偏黄。", "您的零件偏黄。"),
+])
+def test_the_operators_part_is_theirs(text, expected):
+    assert your_part(text) == expected

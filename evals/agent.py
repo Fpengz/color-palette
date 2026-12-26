@@ -68,7 +68,8 @@ def score(case: dict, events: list[dict]) -> dict[str, bool]:
         # A plain question is also a good way to ask, as long as nothing was invented.
         result = result and (asked in waits or asked is None and bool(re.search(r"[?？]|请|please", answer, re.I)))
     else:
-        result = result and asked is None and bool(re.search(case.get("says", ""), answer, re.IGNORECASE))
+        result = result and asked is None
+    result = result and bool(re.search(case.get("says", ""), answer, re.IGNORECASE))
     if answer:
         result = result and chinese == case["id"].endswith("-zh")
     result = result and not any(name in answer for name in TOOL_NAMES)
@@ -82,11 +83,13 @@ async def run_case(case: dict, model: ModelClient) -> dict:
         "inventory": INVENTORY["ingredients"], "batch_kg": INVENTORY["batch_kg"],
         **DATA["workspaces"][case.get("workspace", "empty")],
     })
+    # Some requests only make sense as a reply, such as readings the assistant asked for.
+    chat = [{"question": question, "answer": answer, "facts": ""} for question, answer in DATA["chats"].get(case.get("chat"), [])]
     started = time.perf_counter()
     first = None
     events = []
     async for event in run_agent(
-        case["ask"], [], Session(workspace), model, locale="zh" if case["id"].endswith("-zh") else "en",
+        case["ask"], chat, Session(workspace), model, locale="zh" if case["id"].endswith("-zh") else "en",
     ):
         first = first or time.perf_counter() - started
         events.append(event)

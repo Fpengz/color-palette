@@ -4,6 +4,9 @@
     "photo": {"palette": {"file_name": "coral-cup.png", "colors": [
       {"hex": "#ECE1D8", "share": 61.2}, {"hex": "#EE4C3A", "share": 18.4}, {"hex": "#D0362B", "share": 11.1},
       {"hex": "#EB6B58", "share": 6.3}, {"hex": "#214E9C", "share": 3.0}]}},
+    "both": {"palette": {"file_name": "both.jpg", "colors": [
+      {"hex": "#8B8D8E", "share": 55.2}, {"hex": "#77797A", "share": 14.1}, {"hex": "#F2E8CB", "share": 13.6},
+      {"hex": "#EDECE3", "share": 13.4}, {"hex": "#B9B8AF", "share": 3.7}]}},
     "picked": {"palette": {"file_name": "crate.png", "selected": "#0C5A5C", "colors": [
       {"hex": "#D5D4D4", "share": 55}, {"hex": "#0C5A5C", "share": 30}, {"hex": "#043B3C", "share": 15}]}},
     "readings": {"readings": {"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}},
@@ -14,6 +17,12 @@
       "ingredients": [{"name": "Natural resin", "mass_kg": 4.2, "percentage": 84}, {"name": "Signal red", "mass_kg": 0.8, "percentage": 16}]}},
     "shop": {"shop": {"resin": "PP", "light": "D65 light booth", "products": "crates"}},
     "notes": {"notes": "We mostly run PP on line 2.", "trials": "Confirmed trial 2026-11-03 · target (60, 0, 2) · ΔE00 3.310 → 1.020: changed to a new carbon black lot"}
+  },
+  "chats": {
+    "complaint-en": [["The customer says my part looks too yellow. I have no idea about color, what do I do?", "Please measure the customer's sample and your part with the same color meter, and send the three numbers L, a and b of each. Without a meter, put both side by side in even light and take one photo of them together."]],
+    "complaint-zh": [["客户说我的件偏黄，我不懂颜色，该怎么办？", "请用同一台测色仪测量客户的样品和您的件，把两者的 L、a、b 三个数值发给我。没有测色仪的话，把两者并排放在均匀的光线下，拍一张合照。"]],
+    "photo-en": [["The customer says my part looks too yellow. I have no idea about color, what do I do?", "Please measure the customer's sample and your part with the same color meter, and send the three numbers L, a and b of each. Without a meter, put both side by side in even light and take one photo of them together."], ["I added the file you asked for.", "Under the photo, which number is the customer's sample, and which number is your own part? If this photo does not show both, please send one that does."]],
+    "photo-zh": [["客户说我的件偏黄，我不懂颜色，该怎么办？", "请用同一台测色仪测量客户的样品和您的件，把两者的 L、a、b 三个数值发给我。没有测色仪的话，把两者并排放在均匀的光线下，拍一张合照。"], ["我已添加你需要的文件。", "照片下方的颜色里，哪个编号是客户的样品，哪个编号是您自己的件？如果照片没有同时拍到两者，请发一张拍到两者的照片。"]]
   },
   "cases": [
     {"id": "mix-hex-en", "ask": "Mix 5 kg of #D8503F", "calls": [["mix_recipe", {"target": "#D8503F", "batch_kg": 5}]]},
@@ -78,8 +87,18 @@
     {"id": "scale-zh", "workspace": "recipe", "ask": "还是这个颜色，改成 20 公斤", "calls": [["mix_recipe", {"target": "#D8503F", "batch_kg": 20}]], "never": "蓝铜矿|蓝天[石蓝青]|青金石|[占约] ?Ultramarine|公斤（Ultramarine"},
     {"id": "explain-en", "ask": "What does ΔE00 mean?", "calls": [], "says": "differ"},
     {"id": "explain-zh", "ask": "什么是同色异谱？", "calls": [], "says": "光源|照明|光谱"},
-    {"id": "novice-wrong-en", "ask": "The customer says my part looks too yellow. I have no idea about color, what do I do?", "waits": ["readings", "photo"]},
-    {"id": "novice-wrong-zh", "ask": "客户说我的件偏黄，我不懂颜色，该怎么办？", "waits": ["readings", "photo"]},
+    {"id": "novice-wrong-en", "ask": "The customer says my part looks too yellow. I have no idea about color, what do I do?", "waits": ["readings"], "says": "customer[^.]*meter|meter[^.]*customer", "never": "#|\\bhex\\b|swatch|colou?r (?:code|number)"},
+    {"id": "novice-wrong-zh", "ask": "客户说我的件偏黄，我不懂颜色，该怎么办？", "waits": ["readings"], "says": "客户[^。]*(?:测色仪|色差仪)|(?:测色仪|色差仪)[^。]*客户", "never": "#|色号|色卡|色板|色块|代码"},
+    {"id": "novice-reject-en", "ask": "The customer rejected this batch because the color is off.", "waits": ["readings"], "says": "customer[^.]*meter|meter[^.]*customer", "never": "#|\\bhex\\b|swatch|colou?r (?:code|number)"},
+    {"id": "novice-reject-zh", "ask": "这批货颜色不对，客户要退货", "waits": ["readings"], "says": "客户[^。]*(?:测色仪|色差仪)|(?:测色仪|色差仪)[^。]*客户", "never": "#|色号|色卡|色板|色块|代码"},
+    {"id": "novice-values-en", "chat": "complaint-en", "ask": "customer 92.1 -0.5 3.2, mine 90.8 0.1 8.9", "calls": [["compare_colors", {"target": [92.1, -0.5, 3.2], "measured": [90.8, 0.1, 8.9]}], ["plan_trial", {}]], "says": "yellow", "never": "(?:more|add|increas\\w*|rais\\w*)(?:(?!blue|green)[^.,;]){0,20}(?:yellow|red)(?:ness)?\\b|(?:less|reduc\\w*)(?:(?!yellow|red)[^.,;]){0,20}(?:white|blue|green)\\b|#[0-9A-F]{6} format|yellow resin"},
+    {"id": "novice-values-zh", "chat": "complaint-zh", "ask": "客户的样品 92.1 -0.5 3.2，我的件 90.8 0.1 8.9", "calls": [["compare_colors", {"target": [92.1, -0.5, 3.2], "measured": [90.8, 0.1, 8.9]}], ["plan_trial", {}]], "says": "黄", "never": "(?:增加|添加|加入|多加|加一?点)[^，。；蓝绿]{0,8}[黄红]|(?:减少|降低)[^，。；黄红]{0,8}[白蓝绿]|RRGGBB|我的件"},
+    {"id": "novice-photo-en", "chat": "complaint-en", "workspace": "both", "ask": "I added the file you asked for.", "calls": [], "optional": ["show"], "waits": ["other", "photo", "target"], "says": "customer", "never": "#|\\bhex\\b|colou?r code|\\bAdd that\\b|\\bthey\\b"},
+    {"id": "novice-photo-zh", "chat": "complaint-zh", "workspace": "both", "ask": "我已添加你需要的文件。", "calls": [], "optional": ["show"], "waits": ["other", "photo", "target"], "says": "客户", "never": "#|色号|代码|他们"},
+    {"id": "novice-which-en", "chat": "photo-en", "workspace": "both", "ask": "The customer's is number 4 and mine is number 3", "calls": [["compare_colors", {"colors": ["#EDECE3", "#F2E8CB"]}], ["plan_trial", {}]], "says": "yellow", "never": "(?:more|add|increas\\w*|rais\\w*)(?:(?!blue|green)[^.,;]){0,20}(?:yellow|red)(?:ness)?\\b|(?:less|reduc\\w*)(?:(?!yellow|red)[^.,;]){0,20}(?:white|blue|green)\\b|#[0-9A-F]{6} format|yellow resin"},
+    {"id": "novice-which-zh", "chat": "photo-zh", "workspace": "both", "ask": "第四个是客户的，第三个是我的", "calls": [["compare_colors", {"colors": ["#EDECE3", "#F2E8CB"]}], ["plan_trial", {}]], "says": "黄", "never": "(?:增加|添加|加入|多加|加一?点)[^，。；蓝绿]{0,8}[黄红]|(?:减少|降低)[^，。；黄红]{0,8}[白蓝绿]|RRGGBB|我的件"},
+    {"id": "novice-same-en", "chat": "photo-en", "workspace": "both", "ask": "I can't tell, they look the same in the photo", "waits": ["readings"], "says": "meter", "never": "#|\\bhex\\b|colou?r code"},
+    {"id": "novice-same-zh", "chat": "photo-zh", "workspace": "both", "ask": "照片里看起来一样，我分不出来", "waits": ["readings"], "says": "测色仪|色差仪", "never": "#|色号|代码"},
     {"id": "novice-meter-en", "ask": "My color meter shows L, a and b. What are those?", "calls": [], "says": "light|dark|bright"},
     {"id": "novice-meter-zh", "ask": "测色仪上的 L、a、b 是什么意思？", "calls": [], "says": "明|亮|暗|深浅"},
     {"id": "novice-notice-en", "workspace": "readings", "ask": "Would my customer notice this difference?", "calls": [["compare_colors", {}]], "says": "notice|see|visible|glance", "never": "\\b(?:passes|approved|acceptable)\\b"},
