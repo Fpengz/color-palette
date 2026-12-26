@@ -32,15 +32,35 @@ precision at the K/S of dark pigments.
 `strength` is a model parameter, not a measured tint strength. Three display channels
 cannot represent wavelength-dependent absorption and scattering.
 
-Recipes can also respect minimum doses, scale increments, locked or mutually exclusive
-materials, ingredient count, correction doses and cost within a color tolerance.
+Every recipe also keeps a minimum share of resin, described below. Recipes can respect
+minimum doses, scale increments, locked or mutually exclusive materials, ingredient count,
+correction doses and cost within a color tolerance.
 Small sets of materials are searched exhaustively. Larger sets are screened first, by
 color or, with a tolerance, by cost. The response reports how many combinations were
 considered and refined.
 
 `app/formulation/reachability.py` explains a miss by solving again with fewer
-restrictions. It separates limits of the materials, stock, constraints and scale. The
-explanation describes the digital model only.
+restrictions. It separates limits of the materials, resin share, stock, other constraints
+and scale. The explanation describes the digital model only.
+
+## Resin share
+
+To the model, every material is a color with a strength. A white pigment then looks like a
+better light base than the resin, and a deep pigment like a better dark one. Without a rule, 48 of
+78 small recipes tested with a white pigment in stock contained no resin at all.
+
+One material is therefore marked as the resin, and every recipe keeps a minimum share of it.
+The API and the page use 90% unless it is changed. The search treats the resin as a required
+material whose lowest dose is that share, rounded up to the scale. With a minimum above 0,
+one material must be marked. The engine does not guess it from names or colors.
+
+A share this high can put some targets out of reach, mostly deep, very saturated or very light
+colors. The explanation then names the resin share and how much it costs. It counts the resin
+share before the stock, so it suggests restocking only where that share leaves room for more.
+
+Deep and saturated colors need stronger pigments. Light colors come out worse than in a real
+mix: the model gives every material the same scattering, so a little white pigment barely
+brightens the resin, while a real one covers strongly. Check light colors with a small trial.
 
 ## Rounding to the scale
 

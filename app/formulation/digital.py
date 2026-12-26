@@ -161,7 +161,7 @@ def optimize_recipe(
         else prepared_constraints.candidate_active_sets(
             len(ingredients),
             constraints.preferred_ingredient_count,
-            minimum_material_count(ingredients, batch_kg),
+            minimum_material_count(ingredients, batch_kg, prepared_constraints.resin),
         )
     )
     rng = np.random.default_rng(73)
@@ -181,21 +181,10 @@ def optimize_recipe(
     def share_limits(active: Collection[int]) -> tuple[np.ndarray, np.ndarray] | None:
         """Lowest and highest share of each material, or None when the set cannot fill the batch."""
         lower = np.zeros(len(ingredients), dtype=float)
-        upper = caps.copy()
-        for index in range(len(ingredients)):
-            if index not in active:
-                upper[index] = 0.0
-        for index, mass in prepared_constraints.fixed.items():
-            fraction = mass / batch_kg
-            lower[index] = fraction
-            upper[index] = fraction
-        locked_lower = prepared_constraints.minimum or prepared_constraints.scale
-        for index in prepared_constraints.locked:
-            if index not in prepared_constraints.fixed:
-                lower[index] = locked_lower / batch_kg
+        upper = np.zeros(len(ingredients), dtype=float)
         for index in active:
-            if index not in prepared_constraints.fixed and index not in prepared_constraints.locked:
-                lower[index] = prepared_constraints.minimum / batch_kg
+            lower[index] = prepared_constraints.lowest_dose(index) / batch_kg
+            upper[index] = lower[index] if index in prepared_constraints.fixed else caps[index]
         if np.any(lower > upper + 1e-9) or lower.sum() > 1 + 1e-9 or upper.sum() < 1 - 1e-9:
             return None
         return lower, upper
@@ -361,7 +350,7 @@ def optimize_recipe(
 
     def leave_out_materials(recipe: Candidate) -> Candidate:
         """Drop materials, the least important first, while the color still looks the same."""
-        required = prepared_constraints.locked | set(prepared_constraints.fixed)
+        required = prepared_constraints.required
         used = np.flatnonzero(recipe.masses)
         for index in sorted(set(used.tolist()) - required, key=lambda index: recipe.masses[index] / units[index]):
             limits = share_limits(set(used.tolist()) - {index})

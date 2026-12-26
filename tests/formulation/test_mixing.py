@@ -5,6 +5,7 @@ import numpy as np
 import pytest
 
 from app.color import delta_e_2000, parse_hex, rgb_to_lab
+from app.errors import CodedError
 from app.formulation import Ingredient, RecipeConstraints, optimize_recipe
 from app.formulation.digital import SCREEN_MAXITER
 from app.formulation.models.kubelka_munk import (
@@ -602,3 +603,120 @@ def test_infeasible_operational_constraints_are_rejected() -> None:
             ingredients,
             RecipeConstraints(locked_materials=("B",), correction_recipe=(("A", 1.0),)),
         )
+
+
+# The same stock with a white pigment, which used to replace the resin in light colors.
+RESIN_STOCK = [
+    replace(DEFAULT_MATERIALS[0], resin=True), *DEFAULT_MATERIALS[1:],
+    Ingredient("White", parse_hex("#FAFAF7"), 25, 4.50, 6),
+]
+
+
+def _mass(result: dict, name: str) -> float:
+    return next(row["mass_kg"] for row in result["recipe"] if row["name"] == name)
+
+
+@pytest.mark.parametrize(("target", "farthest"), [
+    ("#D8503F", 0.2), ("#8B5A3C", 0.2), ("#7A5544", 0.2), ("#ECE1D8", 1.6), ("#214E9C", 2.4),
+])
+def test_every_recipe_keeps_the_minimum_resin_share(target: str, farthest: float) -> None:
+    free = optimize_recipe(target, 5, RESIN_STOCK)
+    kept = optimize_recipe(target, 5, RESIN_STOCK, RecipeConstraints(minimum_resin_percent=90))
+
+    assert _mass(free, "Natural resin") < 4.5 <= _mass(kept, "Natural resin")
+    assert kept["delta_e"] < farthest
+
+
+def test_the_lowest_cost_recipe_keeps_the_resin_even_when_it_is_the_dearest_material() -> None:
+    stock = [replace(item, cost_per_kg=10 if item.resin else 1) for item in RESIN_STOCK]
+    result = optimize_recipe("#D8503F", 5, stock, RecipeConstraints(minimum_resin_percent=90, color_tolerance_delta_e=1.0))
+
+    assert result["optimization_objective"] == "lowest_cost_within_color_tolerance"
+    assert _mass(result, "Natural resin") == pytest.approx(4.5)
+    for option in result["alternatives"]:
+        assert next(row["mass_kg"] for row in option["recipe"] if row["name"] == "Natural resin") >= 4.5
+
+
+def test_the_resin_share_is_rounded_up_to_the_scale() -> None:
+    result = optimize_recipe(
+        "#D8503F", 5, RESIN_STOCK, RecipeConstraints(minimum_resin_percent=90, scale_increment_kg=0.2))
+
+    # 4.5 kg is not a step on this scale, so the least is 4.6 kg.
+    assert _mass(result, "Natural resin") in (pytest.approx(4.6), pytest.approx(4.8))
+    assert result["total_mass_kg"] == 5
+
+
+@pytest.mark.parametrize(("stock", "constraints", "code"), [
+    (DEFAULT_MATERIALS, {"minimum_resin_percent": 90}, "resin_not_marked"),
+    ([replace(item, resin=True) for item in RESIN_STOCK], {"minimum_resin_percent": 90}, "several_resins"),
+    ([replace(RESIN_STOCK[0], available_kg=4), *RESIN_STOCK[1:]], {"minimum_resin_percent": 90}, "insufficient_resin"),
+    (RESIN_STOCK, {"minimum_resin_percent": 90, "correction_recipe": (("Signal red", 0.6),)}, "resin_share_blocked"),
+    (RESIN_STOCK, {"minimum_resin_percent": 100, "locked_materials": ("Signal red",)}, "resin_share_blocked"),
+    (RESIN_STOCK, {"minimum_resin_percent": 101}, "invalid_resin_share"),
+])
+def test_a_resin_share_that_cannot_be_kept_says_why(stock: list[Ingredient], constraints: dict, code: str) -> None:
+    with pytest.raises(CodedError) as caught:
+        optimize_recipe("#D8503F", 5, stock, RecipeConstraints(**constraints))
+    assert caught.value.code == code
+
+
+def test_without_a_minimum_share_no_material_needs_a_mark() -> None:
+    assert optimize_recipe("#D8503F", 5, DEFAULT_MATERIALS)["delta_e"] < 0.2
+
+
+def test_the_resin_counts_towards_the_materials_a_batch_needs() -> None:
+    """2 kg of resin and 25 kg of each pigment need five materials for 100 kg."""
+    stock = [replace(DEFAULT_MATERIALS[0], available_kg=2, resin=True), *(
+        Ingredient(f"M{index}", parse_hex(color), 25, 1, 4)
+        for index, color in enumerate(["#121416", "#D92F26", "#F2B92F", "#214E9C", "#FFFFFF"]))]
+
+    result = optimize_recipe("#8B5A3C", 100, stock, RecipeConstraints(minimum_resin_percent=1, minimum_dose_kg=0.1))
+    assert _mass(result, "Natural resin") >= 1
+    with pytest.raises(CodedError) as caught:
+        optimize_recipe("#8B5A3C", 100, stock, RecipeConstraints(minimum_resin_percent=1, preferred_ingredient_count=4))
+    assert caught.value.params["minimum_materials"] == 5
+
+
+def test_the_resin_share_is_named_when_it_costs_color() -> None:
+    reachability = optimize_recipe(
+        "#000000", 5, RESIN_STOCK, RecipeConstraints(minimum_resin_percent=90))["target_reachability"]
+
+    # The pigments could match it, so neither the materials nor other rules are to blame.
+    assert _codes(reachability["reasons"]) == {"resin_share_limited"}
+    assert reachability["reasons"][0]["params"]["other_percent"] == 10
+    assert _codes(reachability["suggestions"]) == {"use_stronger_pigments"}
+    assert reachability["attribution"]["resin_penalty_delta_e"] > 3
+    assert reachability["attribution"]["constraint_penalty_delta_e"] == 0
+
+
+@pytest.mark.parametrize(("target", "advice"), [
+    ("#000000", "use_stronger_pigments"), ("#214E9C", "use_stronger_pigments"),
+    ("#F5F5F0", "use_lighter_resin"), ("#CFE8FF", "use_lighter_resin"),
+])
+def test_the_advice_about_the_resin_share_is_the_one_that_helps(target: str, advice: str) -> None:
+    rule = RecipeConstraints(minimum_resin_percent=90)
+    resin, *pigments = RESIN_STOCK
+    followed = {
+        "use_stronger_pigments": [resin, *(replace(item, strength=2 * item.strength) for item in pigments)],
+        "use_lighter_resin": [replace(resin, color=parse_hex("#F8F5EE")), *pigments],
+    }
+    result = optimize_recipe(target, 5, RESIN_STOCK, rule)
+    gains = {code: result["delta_e"] - optimize_recipe(target, 5, stock, rule)["delta_e"] for code, stock in followed.items()}
+
+    assert _codes(result["target_reachability"]["suggestions"]) & followed.keys() == {advice}
+    assert gains.pop(advice) > 1
+    assert max(gains.values()) < 0.1
+
+
+@pytest.mark.parametrize(("target", "helps"), [("#043B3C", False), ("#462059", False), ("#000000", True)])
+def test_restocking_is_suggested_only_where_the_resin_share_leaves_room(target: str, helps: bool) -> None:
+    stock = RESIN_STOCK[:-1]
+    rule = RecipeConstraints(minimum_resin_percent=90)
+    result = optimize_recipe(target, 230, stock, rule)
+    restocked = optimize_recipe(target, 230, [replace(item, available_kg=1000) for item in stock], rule)
+    explained = result["target_reachability"]
+
+    assert explained["attribution"]["inventory_penalty_delta_e"] == pytest.approx(
+        result["delta_e"] - restocked["delta_e"], abs=0.1)
+    assert "resin_share_limited" in _codes(explained["reasons"])
+    assert ("inventory_limited" in _codes(explained["reasons"])) is helps

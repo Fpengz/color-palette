@@ -6,7 +6,8 @@
       "color": "#EFE9DB",
       "available_kg": 230,
       "strength": 1,
-      "cost_per_kg": 1.45
+      "cost_per_kg": 1.45,
+      "resin": true
     },
     {
       "name": "Carbon black",

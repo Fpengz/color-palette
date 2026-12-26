@@ -70,7 +70,22 @@ below 1, below 2, below 10 and above. They are not a tolerance.
 
 Recipes use your material list and are uncalibrated estimates. Photos stay on this
 computer. The model receives palette values, not pixels. It sees how many materials you
-have, but not their names, stock or prices until a recipe uses them.
+have, but not their names, stock or prices until a recipe uses them. It sees the minimum
+resin share only when you ask how much resin a recipe has, or when that share affects a recipe.
+
+## Resin share
+
+Every recipe keeps at least 90% of the material marked as resin. Without this rule, Chromix
+could replace the resin with white pigment for light colors.
+
+Open **Formulation** to mark the resin in your stock table or to change **Minimum resin share**.
+The assistant cannot change them for you. Set the share to 0 if your materials contain no
+resin. Both are saved with the chat, like the stock. A new chat starts with the example stock
+and 90%. In a chat from before this setting, a renamed resin has to be marked again.
+
+If a color comes out farther from its target than you expect, the recipe says how much the
+resin share costs. Stronger pigments help with deep and saturated colors. Light colors come
+out worse than in a real mix, because the estimate does not count how well white pigment covers.
 
 ## Trials
 
@@ -134,7 +149,7 @@ See the [operations guide](operations.md) for time limits and error messages.
 
 ### Score a model
 
-`evals/cases.json` holds 82 realistic requests in English and Chinese. Each is scored on the
+`evals/cases.json` holds 86 realistic requests in English and Chinese. Each is scored on the
 tools used, their inputs and the answer:
 
 ```bash

@@ -27,7 +27,7 @@ export function updateStep(row, title, state, label) {
   render(html`<b>${title}</b><span>${createElement(icons[state])}${label}</span>`, row);
 }
 
-export function renderRecipe(card, rows, summary, t) {
+export function renderRecipe(card, { rows, summary }, reasons, t) {
   const content = document.createElement("div");
   content.className = "recipe-details";
   const amount = row => row.mass_kg.toFixed(4) + " kg";
@@ -43,6 +43,7 @@ export function renderRecipe(card, rows, summary, t) {
     setTimeout(() => button.replaceChildren(createElement(Copy), t("copyRecipe")), 2300);
   };
   render(html`
+    ${reasons.map(reason => html`<small class="recipe-reason">${reason}</small>`)}
     <table class="mix-list">
       <thead><tr><th>${t("material")}</th><th>${t("share")}</th><th>${t("mass")}</th></tr></thead>
       <tbody>${rows.map(row => html`

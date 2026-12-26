@@ -5,7 +5,7 @@ import { t } from "../../i18n/index.js";
 export const materials = $("#materials");
 
 export const defaults = [
-  { nameKey: "materialNaturalResin", color: "#EFE9DB", available: 230, strength: 1, cost: 1.45 },
+  { nameKey: "materialNaturalResin", color: "#EFE9DB", available: 230, strength: 1, cost: 1.45, resin: true },
   { nameKey: "materialCarbonBlack", color: "#121416", available: 12, strength: 10, cost: 5.20 },
   { nameKey: "materialSignalRed", color: "#D92F26", available: 18, strength: 10, cost: 7.10 },
   { nameKey: "materialWarmYellow", color: "#F2B92F", available: 15, strength: 8, cost: 6.85 },
@@ -24,6 +24,7 @@ export function addMaterial(item = { nameKey: "newPigment", color: "#808080", av
     <input class="mat-available" type="number" min="0" step="0.01" value="${item.available}" data-label-key="availableKg" aria-label="${t("availableKg")}">
     <input class="mat-strength" type="number" min="0.01" step="0.1" value="${item.strength}" data-label-key="relativeTintStrength" aria-label="${t("relativeTintStrength")}">
     <input class="mat-cost" type="number" min="0" step="0.01" value="${item.cost}" data-label-key="costPerKgLabel" aria-label="${t("costPerKgLabel")}">
+    <input class="mat-resin" type="radio" name="resin"${item.resin ? " checked" : ""} data-label-key="isResin" aria-label="${t("isResin")}">
     <button class="remove" type="button" data-i18n="removeMaterial" data-i18n-attribute="aria-label" aria-label="Remove material">×</button>`;
   row.querySelector(".mat-name").addEventListener("input", () => { row.dataset.nameKey = ""; });
   row.querySelector(".remove").addEventListener("click", () => {
@@ -33,6 +34,13 @@ export function addMaterial(item = { nameKey: "newPigment", color: "#808080", av
 }
 defaults.forEach(addMaterial);
 $("#addMaterial").addEventListener("click", () => addMaterial());
+
+// A blank field keeps the default. Counted as 0, it would switch the rule off.
+function resinShare() {
+  const { value, defaultValue } = $("#resinShare");
+  const share = Number(value === "" ? defaultValue : value);
+  return share >= 0 && share <= 100 ? share : NaN;
+}
 
 export function mixPayload() {
   const { selectedTargetSource } = targetWorkflow.snapshot();
@@ -46,6 +54,8 @@ export function mixPayload() {
       available_kg: Number(row.querySelector(".mat-available").value),
       strength: Number(row.querySelector(".mat-strength").value),
       cost_per_kg: Number(row.querySelector(".mat-cost").value),
+      resin: row.querySelector(".mat-resin").checked,
     })),
+    constraints: { minimum_resin_percent: resinShare() },
   };
 }

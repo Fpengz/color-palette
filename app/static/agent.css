@@ -219,7 +219,7 @@ dialog .lab-assistant { padding:20px; margin:0; }
   #chatControls .model-quick { padding:0 5px; }
   .workspace { padding:8px; }
   .material-card,.result-card,.analysis-panel { padding:12px; min-width:0; }
-  .material-row { grid-template-columns:minmax(48px,1fr) 32px 48px 40px 42px 16px; }
+  .material-row { grid-template-columns:minmax(48px,1fr) 32px 44px 36px 40px 24px 16px; }
   .material-row input { font-size:11px; }
   .inline-result { padding:13px; }
   .mix-list { font-size:12px; }
@@ -240,6 +240,7 @@ dialog .lab-assistant { padding:20px; margin:0; }
 #chatLog .copy-recipe { display:flex; align-items:center; gap:7px; font-weight:600; color:#5637cc; position:absolute; top:12px; right:12px; margin:0; padding:7px 10px; font-size:12px; }
 #chatLog .copy-recipe:hover { background:#f6f4ff; }
 .recipe-details small { margin-top:12px; }
+.recipe-details .recipe-reason { margin-bottom:4px; color:#8a5a00; font-size:13px; }
 #chatLog:not(:empty) ~ #labChat #chatQuestion { min-height:36px; }
 #chatLog:not(:empty) ~ #labChat .chat-compose { margin-top:6px; }
 #chatLog .inline-result strong { font-size:15px; }

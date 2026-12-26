@@ -64,17 +64,18 @@ def _lightness_envelope(ingredient_ks: np.ndarray) -> tuple[float, float]:
 def _best_continuous_mixture(
     ingredient_ks: np.ndarray,
     target_lab: np.ndarray,
+    lower: np.ndarray,
     caps: np.ndarray,
-    starts: int = 8,
+    starts: int = 16,
 ) -> tuple[float, np.ndarray] | None:
-    """Best CIEDE2000 a continuous mixture can reach under `caps` alone.
+    """Best CIEDE2000 a continuous mixture can reach between `lower` and `caps` alone.
 
-    This ignores dispensing precision and every shop-floor constraint, so it
-    isolates how much of the color gap comes from the materials themselves.
+    This ignores dispensing precision and every other shop-floor constraint, so it
+    isolates how much of the color gap comes from the materials or the resin share.
+    Eight starts missed the closest mix for a few saturated colors.
     """
     if float(caps.sum()) < 1 - 1e-9:
         return None
-    lower = np.zeros(len(caps))
     units = share_units(ingredient_ks, target_lab)
 
     best: tuple[float, np.ndarray] | None = None
@@ -109,9 +110,10 @@ def _explain_reachability(
 ) -> dict:
     """Explain how close the target is and, when it is not, what is blocking it.
 
-    The color gap is attributed to four independent causes by re-solving the
+    The color gap is attributed to five independent causes by re-solving the
     same target under progressively fewer restrictions: the material set itself,
-    the quantities in stock, the shop-floor constraints, and scale rounding.
+    the minimum resin share, the quantities in stock, the other shop-floor
+    constraints, and scale rounding.
     """
     target_chroma, target_hue = _chroma_hue(target_lab)
     predicted_chroma, predicted_hue = _chroma_hue(predicted_lab)
@@ -146,21 +148,31 @@ def _explain_reachability(
     # Attribute the gap by relaxing one restriction at a time. Each reference
     # solve is an independent multistart, so clamp the chain to stay monotone:
     # a wider feasible region can never honestly score worse than a narrower one.
-    gamut = _best_continuous_mixture(ingredient_ks, target_lab, np.ones(len(ingredients)))
-    stocked = _best_continuous_mixture(ingredient_ks, target_lab, caps)
+    # The resin share counts before the stock, because it belongs to the product:
+    # restocking is only worth suggesting where that share leaves room for more.
+    lower = np.zeros(len(ingredients))
+    unlimited = np.ones(len(ingredients))
+    gamut = held = _best_continuous_mixture(ingredient_ks, target_lab, lower, unlimited)
+    if prepared_constraints.resin is not None:
+        lower[prepared_constraints.resin] = prepared_constraints.resin_minimum / batch_kg
+        held = _best_continuous_mixture(ingredient_ks, target_lab, lower, unlimited)
+    stocked = _best_continuous_mixture(ingredient_ks, target_lab, lower, caps)
     stocked_delta_e = min(stocked[0], delta_e) if stocked else delta_e
-    gamut_delta_e = min(gamut[0], stocked_delta_e) if gamut else stocked_delta_e
+    held_delta_e = min(held[0], stocked_delta_e) if held else stocked_delta_e
+    gamut_delta_e = min(gamut[0], held_delta_e) if gamut else held_delta_e
     gamut_lab = _mixed_lab(gamut[1], ingredient_ks) if gamut else predicted_lab
     gamut_chroma, gamut_hue = _chroma_hue(gamut_lab)
     limits["chroma"]["material_best"] = round(gamut_chroma, 2)
     limits["hue_deg"]["material_best"] = round(gamut_hue, 1)
-    inventory_penalty = max(0.0, stocked_delta_e - gamut_delta_e)
+    resin_penalty = held_delta_e - gamut_delta_e
+    inventory_penalty = stocked_delta_e - held_delta_e
     constraint_penalty = (
         max(0.0, continuous_delta_e - stocked_delta_e) if constraints.has_operational_constraints else 0.0
     )
     rounding_penalty = max(0.0, delta_e - continuous_delta_e)
     attribution = {
         "material_gamut_delta_e": round(gamut_delta_e, 2),
+        "resin_penalty_delta_e": round(resin_penalty, 2),
         "inventory_penalty_delta_e": round(inventory_penalty, 2),
         "constraint_penalty_delta_e": round(constraint_penalty, 2),
         "dispensing_penalty_delta_e": round(rounding_penalty, 2),
@@ -216,8 +228,7 @@ def _explain_reachability(
                 add(
                     suggestions,
                     "add_saturated_pigment",
-                    f"Add a stronger pigment near hue {target_hue:.0f}°, or reduce the amount of "
-                    "uncolored base the recipe has to tint.",
+                    f"Add a stronger pigment near hue {target_hue:.0f}°.",
                     target_hue=round(target_hue, 1),
                 )
         if not hue_covered:
@@ -253,7 +264,36 @@ def _explain_reachability(
             )
             add(suggestions, "add_material", "Add a material closer to the target color.")
 
-    # 2. The right materials are stocked, but not in sufficient quantity.
+    # 2. The resin takes up the share that the pigments would need.
+    if resin_penalty >= SIGNIFICANT_PENALTY_DELTA_E:
+        percent = constraints.minimum_resin_percent
+        others = 100 - prepared_constraints.resin_minimum / batch_kg * 100
+        add(
+            reasons,
+            "resin_share_limited",
+            f"Keeping at least {percent:g}% resin leaves at most {others:.4g}% for the other materials, "
+            f"which costs {resin_penalty:.1f} Delta E.",
+            minimum_resin_percent=percent,
+            other_percent=round(others, 4),
+            penalty_delta_e=round(resin_penalty, 2),
+        )
+        # Too dark means that the resin's own color is the limit, and stronger pigments cannot help.
+        held_lab = _mixed_lab(held[1], ingredient_ks) if held else predicted_lab
+        if target_lab[0] - held_lab[0] > 0.05:
+            add(
+                suggestions,
+                "use_lighter_resin",
+                "Make a small trial first, because a real white pigment covers better than this estimate. "
+                "If the color stays too dark, use a resin with a lighter color.",
+            )
+        else:
+            add(
+                suggestions,
+                "use_stronger_pigments",
+                "Use stronger pigments. Lower the minimum resin share only if the product allows it.",
+            )
+
+    # 3. The right materials are stocked, but not in sufficient quantity.
     if inventory_penalty >= SIGNIFICANT_PENALTY_DELTA_E:
         exhausted = [
             item.name
@@ -273,7 +313,7 @@ def _explain_reachability(
         else:
             add(suggestions, "restock_generic", "Increase the available material quantities.")
 
-    # 3. Shop-floor constraints, not color science, are blocking the fit. Without
+    # 4. Shop-floor constraints, not color science, are blocking the fit. Without
     # any operational constraint this residual is just multistart noise between
     # two independent solves, so there is nothing to report.
     if constraint_penalty >= SIGNIFICANT_PENALTY_DELTA_E and constraints.has_operational_constraints:
@@ -306,7 +346,7 @@ def _explain_reachability(
             constraint=active[0] if active else None,
         )
 
-    # 4. The scale cannot dispense the doses the fit needs.
+    # 5. The scale cannot dispense the doses the fit needs.
     if rounding_penalty >= SIGNIFICANT_PENALTY_DELTA_E:
         scale = prepared_constraints.scale
         add(

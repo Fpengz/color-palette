@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.color import parse_hex
+from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints
 
 
 class IngredientInput(BaseModel):
@@ -14,6 +15,7 @@ class IngredientInput(BaseModel):
     available_kg: float = Field(ge=0, le=1_000_000)
     cost_per_kg: float = Field(default=0, ge=0, le=1_000_000)
     strength: float = Field(default=1, gt=0, le=1000)
+    resin: bool = False
 
     @field_validator("name")
     @classmethod
@@ -44,8 +46,10 @@ class RecipeConstraintsInput(BaseModel):
     preferred_ingredient_count: int | None = Field(default=None, ge=1, le=12)
     correction_recipe: dict[str, float] = Field(default_factory=dict)
     color_tolerance_delta_e: float | None = Field(default=None, ge=0)
+    # Without it the search may leave out the resin, because it treats every material as a color.
+    minimum_resin_percent: float = Field(default=90, ge=0, le=100)
 
-    @field_validator("minimum_dose_kg", "scale_increment_kg", "color_tolerance_delta_e")
+    @field_validator("minimum_dose_kg", "scale_increment_kg", "color_tolerance_delta_e", "minimum_resin_percent")
     @classmethod
     def finite_constraint_values(cls, value: float | None) -> float | None:
         if value is not None and not math.isfinite(value):
@@ -93,3 +97,28 @@ class MixRequest(BaseModel):
         if len(names) != len(set(names)):
             raise ValueError("Material names must be unique")
         return self
+
+    def formulation(self) -> DigitalFormulationRequest:
+        """The request in the form that the recipe engine takes."""
+        limits = self.constraints
+        return DigitalFormulationRequest(
+            self.target,
+            self.batch_kg,
+            tuple(
+                Ingredient(
+                    name=item.name, color=parse_hex(item.color), available_kg=item.available_kg,
+                    cost_per_kg=item.cost_per_kg, strength=item.strength, resin=item.resin,
+                )
+                for item in self.ingredients
+            ),
+            RecipeConstraints(
+                minimum_dose_kg=limits.minimum_dose_kg,
+                scale_increment_kg=limits.scale_increment_kg,
+                locked_materials=tuple(limits.locked_materials),
+                mutually_exclusive=tuple(tuple(group) for group in limits.mutually_exclusive),
+                preferred_ingredient_count=limits.preferred_ingredient_count,
+                correction_recipe=tuple(limits.correction_recipe.items()),
+                color_tolerance_delta_e=limits.color_tolerance_delta_e,
+                minimum_resin_percent=limits.minimum_resin_percent,
+            ),
+        )

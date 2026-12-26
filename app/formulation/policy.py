@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 from decimal import Decimal
+from functools import cached_property
 from itertools import combinations, product
 from typing import Protocol
 
@@ -18,6 +19,7 @@ DISPENSING_UNIT_KG = 0.0001
 class MaterialLike(Protocol):
     name: str
     available_kg: float
+    resin: bool
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,7 @@ class RecipeConstraints:
     preferred_ingredient_count: int | None = None
     correction_recipe: tuple[tuple[str, float], ...] = ()
     color_tolerance_delta_e: float | None = None
+    minimum_resin_percent: float = 0.0
 
     @property
     def has_operational_constraints(self) -> bool:
@@ -45,9 +48,16 @@ class RecipeConstraints:
         ))
 
 
-def minimum_material_count(ingredients: list[MaterialLike], batch_kg: float) -> int:
-    """Fewest materials whose combined stock can fill the batch."""
-    stocks = sorted((item.available_kg for item in ingredients), reverse=True)
+def _largest_stocks(ingredients: list[MaterialLike], resin: int | None = None) -> list[float]:
+    """Stocks in kg, largest first. The resin comes first, because every recipe contains it."""
+    stocks = [item.available_kg for item in ingredients]
+    first = [stocks.pop(resin)] if resin is not None else []
+    return first + sorted(stocks, reverse=True)
+
+
+def minimum_material_count(ingredients: list[MaterialLike], batch_kg: float, resin: int | None = None) -> int:
+    """Fewest materials whose combined stock can fill the batch, with the resin among them."""
+    stocks = _largest_stocks(ingredients, resin)
     running = 0.0
     for position, stock in enumerate(stocks, start=1):
         running += stock
@@ -66,6 +76,8 @@ class PreparedRecipePolicy:
     fixed: dict[int, float]
     minimum: float
     scale: float
+    resin: int | None = None
+    resin_minimum: float = 0.0
 
     @classmethod
     def from_constraints(
@@ -90,6 +102,7 @@ class PreparedRecipePolicy:
             not math.isfinite(constraints.color_tolerance_delta_e) or constraints.color_tolerance_delta_e < 0
         ):
             raise CodedError("Color tolerance must be finite and nonnegative", code="invalid_color_tolerance")
+        resin, resin_minimum = _resin_rule(ingredients, constraints.minimum_resin_percent, batch_kg, scale)
 
         def resolve_name(name: str) -> int:
             index = index_by_name.get(name.strip().casefold())
@@ -132,9 +145,21 @@ class PreparedRecipePolicy:
 
         minimum = math.ceil((max(minimum, scale) / scale) - 1e-10) * scale if minimum > 0 else 0.0
         for index, mass in fixed.items():
-            if 0 < mass < minimum - scale / 1000:
+            if mass < max(minimum, resin_minimum if index == resin else 0.0) - scale / 1000:
                 raise CodedError(f"Correction recipe is below the minimum dose for {ingredients[index].name}", code="correction_below_minimum", material=ingredients[index].name)
-        return cls(index_by_name, locked, tuple(groups), fixed, minimum, scale)
+        return cls(index_by_name, locked, tuple(groups), fixed, minimum, scale, resin, resin_minimum)
+
+    @cached_property
+    def required(self) -> frozenset[int]:
+        """Materials that every recipe contains."""
+        return self.locked | self.fixed.keys() | ({self.resin} if self.resin is not None else set())
+
+    def lowest_dose(self, index: int) -> float:
+        """The least a recipe may contain of a material that it uses."""
+        if index in self.fixed:
+            return self.fixed[index]
+        lowest = max(self.minimum, self.scale) if index in self.locked else self.minimum
+        return max(lowest, self.resin_minimum) if index == self.resin else lowest
 
     def assert_satisfiable(
         self,
@@ -143,14 +168,14 @@ class PreparedRecipePolicy:
         batch_kg: float,
     ) -> None:
         """Reject policy combinations no recipe can satisfy."""
-        stocks = sorted((item.available_kg for item in ingredients), reverse=True)
-        minimum_materials = minimum_material_count(ingredients, batch_kg)
+        stocks = _largest_stocks(ingredients, self.resin)
+        minimum_materials = minimum_material_count(ingredients, batch_kg, self.resin)
 
         count = constraints.preferred_ingredient_count
         if count is not None and count < minimum_materials:
             held = sum(stocks[:count])
             raise CodedError(
-                f"A {batch_kg:g} kg batch needs at least {minimum_materials} materials, but the recipe is limited to {count}: the {count} largest stocks hold only {held:.3f} kg. Raise the ingredient count limit or restock.",
+                f"A {batch_kg:g} kg batch needs at least {minimum_materials} materials, but the recipe is limited to {count}, which can hold at most {held:.3f} kg. Raise the ingredient count limit or restock.",
                 code="ingredient_count_below_minimum",
                 batch_kg=batch_kg,
                 minimum_materials=minimum_materials,
@@ -191,6 +216,24 @@ class PreparedRecipePolicy:
                 batch_kg=batch_kg,
             )
 
+        if self.resin is not None:
+            resin = ingredients[self.resin]
+            others = self.required - {self.resin}
+            # Materials that nobody asked for may still be needed to fill the batch.
+            fillers = max(0, minimum_materials - 1 - len(others))
+            other_doses = sum(self.lowest_dose(index) for index in others) + fillers * self.minimum
+            resin_dose = self.lowest_dose(self.resin)
+            if other_doses + resin_dose > batch_kg + 1e-9:
+                raise CodedError(
+                    f"The other doses take at least {other_doses:g} kg of the {batch_kg:g} kg batch, but a recipe needs at least {resin_dose:g} kg of {resin.name} to keep {constraints.minimum_resin_percent:g}% resin. Lower the other doses or the minimum resin share.",
+                    code="resin_share_blocked",
+                    other_doses_kg=round(other_doses, 4),
+                    batch_kg=batch_kg,
+                    minimum_resin_percent=constraints.minimum_resin_percent,
+                    required_kg=round(resin_dose, 4),
+                    material=resin.name,
+                )
+
         if self.groups:
             grouped = set().union(*self.groups)
             reachable = sum(item.available_kg for index, item in enumerate(ingredients) if index not in grouped)
@@ -214,7 +257,7 @@ class PreparedRecipePolicy:
         grouped = set().union(*self.groups) if self.groups else set()
         ungrouped = [index for index in range(ingredient_count) if index not in grouped]
         group_options: list[list[int | None]] = []
-        required = set(self.locked) | set(self.fixed)
+        required = self.required
         for group in self.groups:
             locked = sorted(group & required)
             group_options.append(locked if locked else [None, *sorted(group)])
@@ -305,14 +348,10 @@ class PreparedRecipePolicy:
         if np.any(masses > np.asarray([item.available_kg for item in ingredients]) + 1e-9):
             raise ValueError("Rounded recipe exceeds available inventory")
         active = {index for index, mass in enumerate(masses) if mass > self.scale / 1000}
-        if set(self.locked) - set(self.fixed) - active:
-            raise ValueError("Rounded recipe drops a locked material")
-        for index in active:
-            required = self.minimum
-            if index in self.locked and not self.fixed.get(index):
-                required = max(required, self.scale)
-            if masses[index] + self.scale / 1000 < required:
-                raise ValueError("Rounded recipe violates a minimum material dose")
+        if self.required - active:
+            raise ValueError("Rounded recipe drops a required material")
+        if any(masses[index] + self.scale / 1000 < self.lowest_dose(index) for index in active):
+            raise ValueError("Rounded recipe violates a minimum material dose")
         for index, mass in self.fixed.items():
             if not math.isclose(masses[index], mass, rel_tol=0.0, abs_tol=self.scale / 1000):
                 raise ValueError("Rounded recipe changes a fixed correction dose")
@@ -321,6 +360,35 @@ class PreparedRecipePolicy:
                 raise ValueError("Rounded recipe violates mutually exclusive materials")
         if preferred_ingredient_count is not None and len(active) > preferred_ingredient_count:
             raise ValueError("Rounded recipe exceeds the preferred ingredient count")
+
+
+def _resin_rule(
+    ingredients: list[MaterialLike], percent: float, batch_kg: float, scale: float
+) -> tuple[int | None, float]:
+    """Which material is the resin, and the least a batch contains of it in kg."""
+    if not 0 <= percent <= 100:
+        raise CodedError("Minimum resin share must be between 0 and 100%", code="invalid_resin_share")
+    if percent == 0:
+        return None, 0.0
+    marked = [index for index, item in enumerate(ingredients) if item.resin]
+    if not marked:
+        raise CodedError("Mark which material is the resin, or set the minimum resin share to 0%", code="resin_not_marked")
+    if len(marked) > 1:
+        raise CodedError("Mark only one material as the resin", code="several_resins")
+    resin = ingredients[marked[0]]
+    # Rounded up to the scale, without a step too many for a share that is already on it.
+    least = math.ceil(percent / 100 * batch_kg / scale * (1 - 1e-12)) * scale
+    if least > math.floor(resin.available_kg / scale + 1e-9) * scale + 1e-9:
+        raise CodedError(
+            f"A {batch_kg:g} kg batch with at least {percent:g}% resin needs {least:g} kg of {resin.name}, but only {resin.available_kg:g} kg is in stock. Restock it or mix a smaller batch.",
+            code="insufficient_resin",
+            batch_kg=batch_kg,
+            minimum_resin_percent=percent,
+            required_kg=round(least, 4),
+            material=resin.name,
+            available_kg=round(resin.available_kg, 4),
+        )
+    return marked[0], least
 
 
 def _decimal_places(value: float) -> int:

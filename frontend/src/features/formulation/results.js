@@ -23,6 +23,13 @@ function explanationText(entry) {
   return fillTemplate(template, params);
 }
 
+// One sentence for each cause of a miss. The panel and the chat share it.
+export function reasonText(reason) {
+  const text = explanationText({ ...reason, kind: "reason" });
+  const exhausted = reason.params?.exhausted_materials;
+  return exhausted?.length ? `${text} ${fillTemplate(t("exhaustedMaterials"), { materials: exhausted })}` : text;
+}
+
 function renderReachability(data) {
   const panel = $("#reachability");
   const reachability = data.target_reachability;
@@ -32,13 +39,7 @@ function renderReachability(data) {
     return;
   }
   const statusKey = reachability.status === "unreachable" ? "statusUnreachable" : "statusApproximate";
-  const reasons = reachability.reasons.map(item => {
-    const exhausted = item.params && item.params.exhausted_materials;
-    const extra = exhausted && exhausted.length
-      ? ` ${fillTemplate(t("exhaustedMaterials"), { materials: exhausted.map(escapeHtml) })}`
-      : "";
-    return `<li>${escapeHtml(explanationText({ ...item, kind: "reason" }))}${extra}</li>`;
-  }).join("");
+  const reasons = reachability.reasons.map(item => `<li>${escapeHtml(reasonText(item))}</li>`).join("");
   const suggestions = reachability.suggestions
     .map(item => `<li>${escapeHtml(explanationText({ ...item, kind: "suggestion" }))}</li>`)
     .join("");

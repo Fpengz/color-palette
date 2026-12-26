@@ -78,6 +78,7 @@ class Workspace(BaseModel):
     recipe: LastRecipe | None = None
     inventory: list[IngredientInput] = Field(default_factory=list, max_length=12)
     batch_kg: float | None = Field(default=None, gt=0, le=1_000_000, allow_inf_nan=False)
+    minimum_resin_percent: float = Field(default=90, ge=0, le=100, allow_inf_nan=False)
     shop: Shop = Field(default_factory=Shop)
     notes: str = Field(default="", max_length=800)
     trials: str = Field(default="", max_length=1200)

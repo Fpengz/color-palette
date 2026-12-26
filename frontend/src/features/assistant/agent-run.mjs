@@ -58,13 +58,14 @@ export function stepFor({ name, arguments: input }) {
 // Describe the open work. Shade records are never part of it.
 export function runWorkspace({
   viewer, fileName, caption, readings, digital, baseline, emission, formula,
-  inventory, batch, shop, notes, trials, pastChats,
+  inventory, batch, resinShare, shop, notes, trials, pastChats,
 }) {
   const workspace = {
     inventory, digital_readings: !!digital, shop: shop || {}, notes: (notes || "").slice(0, 800),
     trials: (trials || "").slice(0, 1200), past_chats: pastChats || "",
   };
   if (batch > 0) workspace.batch_kg = batch;
+  if (resinShare >= 0 && resinShare <= 100) workspace.minimum_resin_percent = resinShare;
   if (viewer) {
     workspace.palette = {
       source: viewer.source || "full_frame", selected: viewer.target || null,

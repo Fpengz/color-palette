@@ -6,8 +6,6 @@ from fastapi import APIRouter, HTTPException
 
 from app.api.errors import failure_detail
 from app.api.schemas.formulation import MixRequest
-from app.color import parse_hex
-from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints
 from app.formulation.runtime import (
     FORMULATION_SLOTS,
     FormulationBusy,
@@ -21,34 +19,8 @@ router = APIRouter()
 @router.post("/api/mix")
 async def mix(request: MixRequest) -> dict:
     started = time.perf_counter()
-    ingredients = [
-        Ingredient(
-            name=item.name,
-            color=parse_hex(item.color),
-            available_kg=item.available_kg,
-            cost_per_kg=item.cost_per_kg,
-            strength=item.strength,
-        )
-        for item in request.ingredients
-    ]
     try:
-        recipe_constraints = RecipeConstraints(
-            minimum_dose_kg=request.constraints.minimum_dose_kg,
-            scale_increment_kg=request.constraints.scale_increment_kg,
-            locked_materials=tuple(request.constraints.locked_materials),
-            mutually_exclusive=tuple(tuple(group) for group in request.constraints.mutually_exclusive),
-            preferred_ingredient_count=request.constraints.preferred_ingredient_count,
-            correction_recipe=tuple(request.constraints.correction_recipe.items()),
-            color_tolerance_delta_e=request.constraints.color_tolerance_delta_e,
-        )
-        result = await formulation_runtime.solve(
-            DigitalFormulationRequest(
-                request.target,
-                request.batch_kg,
-                tuple(ingredients),
-                recipe_constraints,
-            )
-        )
+        result = await formulation_runtime.solve(request.formulation())
         if not isinstance(result, dict):
             raise TypeError("The digital formulation returned an unexpected result")
         result["input_provenance"]["target_source"] = request.target_source

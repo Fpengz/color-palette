@@ -165,6 +165,7 @@ def test_mix_response_exposes_model_status_and_timing() -> None:
                 {"name": "Black", "color": "#000000", "available_kg": 1},
                 {"name": "White", "color": "#FFFFFF", "available_kg": 1},
             ],
+            "constraints": {"minimum_resin_percent": 0},
         },
     )
 
@@ -187,7 +188,7 @@ def test_mix_accepts_operational_constraints_contract() -> None:
             "target": "#AA4444",
             "batch_kg": 1,
             "ingredients": [
-                {"name": "Resin", "color": "#EFE9DB", "available_kg": 10},
+                {"name": "Resin", "color": "#EFE9DB", "available_kg": 10, "resin": True},
                 {"name": "Black", "color": "#121416", "available_kg": 10, "strength": 10},
                 {"name": "Red", "color": "#D92F26", "available_kg": 10, "strength": 10},
             ],
@@ -206,6 +207,47 @@ def test_mix_accepts_operational_constraints_contract() -> None:
     assert any(row["name"] == "Red" and row["mass_kg"] >= 0.1 for row in data["recipe"])
 
 
+RESIN_AND_WHITE = {
+    "target": "#ECE1D8",
+    "batch_kg": 5,
+    "ingredients": [
+        {"name": "Resin", "color": "#EFE9DB", "available_kg": 230, "resin": True},
+        {"name": "White", "color": "#FAFAF7", "available_kg": 25, "strength": 6},
+        {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10},
+    ],
+}
+
+
+@pytest.mark.parametrize(("constraints", "least", "most"), [
+    (None, 90, 100), ({}, 90, 100), ({"minimum_resin_percent": 95}, 95, 100), ({"minimum_resin_percent": 0}, 0, 50),
+])
+def test_mix_keeps_the_resin_unless_the_share_is_changed(constraints: dict | None, least: float, most: float) -> None:
+    payload = RESIN_AND_WHITE if constraints is None else {**RESIN_AND_WHITE, "constraints": constraints}
+    response = client.post("/api/mix", json=payload)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert data["constraints"]["minimum_resin_percent"] == (constraints or {}).get("minimum_resin_percent", 90)
+    resin = next(row["percentage"] for row in data["recipe"] if row["name"] == "Resin")
+    assert least <= resin <= most
+
+
+def test_mix_without_a_marked_resin_says_how_to_fix_it() -> None:
+    ingredients = [{**item, "resin": False} for item in RESIN_AND_WHITE["ingredients"]]
+    response = client.post("/api/mix", json={**RESIN_AND_WHITE, "ingredients": ingredients})
+
+    assert response.status_code == 400
+    assert response.json()["detail"]["reason_code"] == "resin_not_marked"
+
+
+@pytest.mark.parametrize("share", [-1, 100.5, "NaN"])
+def test_mix_rejects_a_resin_share_outside_0_to_100(share: float | str) -> None:
+    payload = json.dumps({**RESIN_AND_WHITE, "constraints": {"minimum_resin_percent": share}})
+    response = client.post("/api/mix", content=payload, headers={"Content-Type": "application/json"})
+
+    assert response.status_code == 422
+
+
 def test_mix_explains_a_target_the_inventory_cannot_reach() -> None:
     response = client.post(
         "/api/mix",
@@ -216,6 +258,7 @@ def test_mix_explains_a_target_the_inventory_cannot_reach() -> None:
                 {"name": "Charcoal", "color": "#404040", "available_kg": 10},
                 {"name": "Ink", "color": "#121416", "available_kg": 10, "strength": 10},
             ],
+            "constraints": {"minimum_resin_percent": 0},
         },
     )
 
@@ -244,7 +287,7 @@ def test_mix_rejects_an_impossible_ingredient_limit_with_an_explanation() -> Non
                 {"name": "C", "color": "#D92F26", "available_kg": 3},
                 {"name": "D", "color": "#214E9C", "available_kg": 3},
             ],
-            "constraints": {"preferred_ingredient_count": 2},
+            "constraints": {"preferred_ingredient_count": 2, "minimum_resin_percent": 0},
         },
     )
 
@@ -264,6 +307,7 @@ def test_mix_failure_returns_structured_telemetry_without_recipe_data() -> None:
                 {"name": "Black", "color": "#000000", "available_kg": 10},
                 {"name": "White", "color": "#FFFFFF", "available_kg": 10},
             ],
+            "constraints": {"minimum_resin_percent": 0},
         },
     )
 

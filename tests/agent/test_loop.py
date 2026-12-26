@@ -13,7 +13,7 @@ from app.agent.toolbox import SPECS, Session
 from app.agent.workspace import Workspace
 
 INVENTORY = [
-    {"name": "Resin", "color": "#EFE9DB", "available_kg": 230}, {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10},
+    {"name": "Resin", "color": "#EFE9DB", "available_kg": 230, "resin": True}, {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10},
     {"name": "Black", "color": "#121416", "available_kg": 12, "strength": 10},
 ]
 PALETTE = {"colors": [{"hex": "#ECE1D8", "share": 60}, {"hex": "#EE4C3A", "share": 25}]}
@@ -117,6 +117,67 @@ def test_a_measured_difference_is_not_given_as_a_dose():
     ])
     assert events[-1]["answer"] == "样品偏暗 1.2。\n用量要靠小样确定。" and events[-1]["withheld"] == 1
     assert "炭黑" not in "".join(event["text"] for event in events if event["type"] == "text")
+
+
+def test_the_assistant_keeps_the_resin_share_and_can_name_it():
+    white = {"name": "White", "color": "#FAFAF7", "available_kg": 25, "strength": 6}
+    answers = says("The recipe keeps at least 90% resin. ", "That leaves at most 10% for the other materials.")
+    workspace = {"inventory": [*INVENTORY, white], "batch_kg": 5}
+    events, _ = run("Mix #000000", [calls(("mix_recipe", {"target": "#000000"})), answers], workspace=workspace)
+    recipe = events[1]["data"]["recipe"]
+    assert next(row["percentage"] for row in recipe if row["name"] == "Resin") >= 90
+    assert events[-1]["answer"].count("%") == 2 and events[-1]["withheld"] == 0
+    events, _ = run("Mix #ECE1D8", [calls(("mix_recipe", {"target": "#ECE1D8"})), says("Done.")],
+                    workspace={**workspace, "minimum_resin_percent": 0})
+    recipe = events[1]["data"]["recipe"]
+    assert next(row["percentage"] for row in recipe if row["name"] == "Resin") < 50
+
+
+@pytest.mark.parametrize("question,locale,share,told,answer", [
+    ("What's the least resin you use?", "en", 85, "at least 85% resin", "At least 85%, so 4.25 kg of a 5 kg batch."),
+    ("为什么配方里树脂这么多？", "zh", 90, "配方估算", "树脂至少占 90%，5 公斤的批次就是 4.5 公斤。"),
+    ("Do you keep any resin?", "en", 0, "No minimum share", "No minimum is set."),
+])
+def test_a_question_about_the_resin_share_comes_with_the_rule(question, locale, share, told, answer):
+    events, requests = run(question, [says(answer)], workspace={"minimum_resin_percent": share, "batch_kg": 5}, locale=locale)
+    assert told in requests[0]["messages"][-2]["content"]
+    assert events[-1]["answer"] == answer and events[-1]["withheld"] == 0
+
+
+def test_the_resin_rule_does_not_support_a_pigment_dose():
+    events, _ = run("How much of the recipe is resin?", [
+        says("At least 90%. Add 10% titanium dioxide."), says("The rest is pigment."),
+    ], workspace={"batch_kg": 5})
+    assert events[-1]["answer"].startswith("At least 90%.") and "titanium" not in events[-1]["answer"]
+
+
+def test_a_request_to_change_the_resin_share_never_reaches_the_model():
+    events, requests = run("OK, make it 80%", [], history=[{"question": "What's the least resin you use?"}])
+    assert kinds(events) == ["text", "done"] and not requests
+    assert "still 90%" in events[-1]["answer"] and events[-1]["complete"]
+
+
+def test_a_message_sent_during_the_fixed_answer_is_answered_too():
+    waiting, open_ = [["Is my sample too yellow?"]], iter([False, True])
+    events, requests = run(
+        "Lower the minimum resin share to 80%", [says("Please add a reading.")],
+        take_messages=lambda: waiting.pop() if waiting else [], finish=lambda: next(open_),
+    )
+    assert kinds(events) == ["text", "received", "text", "done"] and len(requests) == 1
+    assert "still 90%" in events[-1]["answer"] and events[-1]["answer"].endswith("Please add a reading.")
+
+
+@pytest.mark.parametrize("inventory,code,answer", [
+    ([{**item, "resin": False} for item in INVENTORY], "resin_not_marked", "Please mark the resin in the stock table."),
+    ([{**INVENTORY[0], "available_kg": 4}, *INVENTORY[1:]], "insufficient_resin",
+     "A 5 kg batch needs 4.5 kg of resin, but only 4 kg is in stock."),
+])
+def test_a_resin_that_cannot_be_kept_is_explained(inventory, code, answer):
+    events, _ = run("Mix 5 kg of #D8503F", [
+        calls(("mix_recipe", {"target": "#D8503F", "amount": 5})), says(answer),
+    ], workspace={"inventory": inventory})
+    assert events[1]["code"] == code
+    assert events[-1]["answer"] == answer and events[-1]["withheld"] == 0
 
 
 def test_a_new_recipe_supports_its_own_amounts():

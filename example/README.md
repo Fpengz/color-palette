@@ -15,7 +15,7 @@ These synthetic product photos work with the color assistant.
 3. Choose the coral swatch nearest `#EE4C3A`, or open **Image viewer** and select a region.
 4. Ask "Mix 5 kg" to estimate a digital recipe from the current inventory.
 
-`material-palette.json` lists the default inventory and its 230 kg batch.
+`material-palette.json` lists the default inventory, with its resin marked, and its 230 kg batch.
 
 The listed colors are extraction examples rather than certified product measurements. Lighting, compression, and surface reflections naturally create several visible colors on one physical object. Production calibration should use controlled lighting or spectrophotometer readings.
 

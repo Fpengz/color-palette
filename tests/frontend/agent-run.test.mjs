@@ -54,3 +54,12 @@ test("the workspace keeps exact values and works for older saved chats", () => {
   assert.deepEqual(recipe.ingredients.map(item => item.percentage), [75, 25]);
   assert.equal(batch_kg, undefined);
 });
+
+test("the workspace sends a minimum resin share only when it is one", () => {
+  const share = resinShare => runWorkspace({ inventory: [], batch: 1, resinShare }).minimum_resin_percent;
+  assert.equal(share(85), 85);
+  assert.equal(share(0), 0);
+  // The server then keeps its own default instead of rejecting the whole run.
+  assert.equal(share(NaN), undefined);
+  assert.equal(share(150), undefined);
+});

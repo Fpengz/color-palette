@@ -31,7 +31,7 @@ REQUEST = {
     "target": "#EE4C3A",
     "batch_kg": 10,
     "ingredients": [
-        {"name": "Resin", "color": "#EFE9DB", "available_kg": 10},
+        {"name": "Resin", "color": "#EFE9DB", "available_kg": 10, "resin": True},
         {"name": "Red", "color": "#D92F26", "available_kg": 10, "strength": 10},
     ],
 }

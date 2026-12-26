@@ -16,10 +16,16 @@ including the source and any region information needed to explain that choice.
 An available color-bearing input with inventory, cost, and tint-strength
 properties. Materials are the inputs from which a recipe is made.
 
+## Resin
+
+The plastic that carries the pigments. One material in the stock is marked as the
+resin, and every recipe keeps a minimum share of it, 90% unless the shop changes it.
+In Chinese: 树脂. The setting is 最低树脂占比.
+
 ## Recipe
 
 A mass-conserving set of material doses for a requested batch. A recipe is
-dispensable only when it respects inventory, scale, and shop-floor rules.
+dispensable only when it respects inventory, scale, resin share, and shop-floor rules.
 
 ## Formulation
 

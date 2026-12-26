@@ -32,16 +32,22 @@ curl -X POST http://127.0.0.1:8000/api/mix \
     "target_source": "roi",
     "batch_kg": 1,
     "ingredients": [
-      {"name": "Resin", "color": "#EFE9DB", "available_kg": 10},
+      {"name": "Resin", "color": "#EFE9DB", "available_kg": 10, "resin": true},
       {"name": "Red", "color": "#D92F26", "available_kg": 10, "strength": 10}
     ],
     "constraints": {
       "minimum_dose_kg": 0.001,
       "scale_increment_kg": 0.0001,
-      "preferred_ingredient_count": 2
+      "preferred_ingredient_count": 2,
+      "minimum_resin_percent": 90
     }
   }'
 ```
+
+Mark the plastic that carries the pigments with `"resin": true`. Every recipe keeps at least
+`minimum_resin_percent` of it, rounded up to the scale. The default is 90. Without a marked
+resin, a request is refused with the code `resin_not_marked`. Send `"minimum_resin_percent": 0`
+to mix materials that contain no resin.
 
 `alternatives` lists other recipes of similar quality when there are any. Every response also
 carries a `target_reachability` block. When the target cannot be matched it names the causes, each as a stable `code` plus
@@ -50,18 +56,31 @@ carries a `target_reachability` block. When the target cannot be matched it name
 ```json
 {
   "status": "unreachable",
-  "summary": "This target is out of reach for the current inventory; the closest mix is 5.1 Delta E away.",
+  "summary": "This target is out of reach for the current inventory; the closest mix is 5.9 Delta E away.",
   "reasons": [
     {
+      "code": "resin_share_limited",
+      "message": "Keeping at least 90% resin leaves at most 10% for the other materials, which costs 3.6 Delta E.",
+      "params": {"minimum_resin_percent": 90, "other_percent": 10.0, "penalty_delta_e": 3.58}
+    },
+    {
       "code": "inventory_limited",
-      "message": "The closest recipe needs more material than is in stock; running out costs 4.7 Delta E. Fully consumed: Carbon black.",
-      "params": {"penalty_delta_e": 4.68, "exhausted_materials": ["Carbon black"]}
+      "message": "The closest recipe needs more material than is in stock; running out costs 1.9 Delta E. Fully consumed: Carbon black.",
+      "params": {"penalty_delta_e": 1.94, "exhausted_materials": ["Carbon black"]}
     }
   ],
-  "suggestions": [{"code": "restock_materials", "message": "Restock Carbon black.", "params": {"materials": ["Carbon black"]}}],
+  "suggestions": [
+    {
+      "code": "use_stronger_pigments",
+      "message": "Use stronger pigments. Lower the minimum resin share only if the product allows it.",
+      "params": {}
+    },
+    {"code": "restock_materials", "message": "Restock Carbon black.", "params": {"materials": ["Carbon black"]}}
+  ],
   "attribution": {
     "material_gamut_delta_e": 0.4,
-    "inventory_penalty_delta_e": 4.68,
+    "resin_penalty_delta_e": 3.58,
+    "inventory_penalty_delta_e": 1.94,
     "constraint_penalty_delta_e": 0.0,
     "dispensing_penalty_delta_e": 0.0
   }
@@ -86,9 +105,10 @@ A busy or slow engine returns `503` with the code `formulation_busy` or
 
 `attribution` re-solves the same target under progressively fewer restrictions,
 so it separates a color the materials simply cannot make from one blocked only
-by stock levels, shop-floor constraints, or the dispensing scale. Constraint
-combinations that no recipe can satisfy are rejected up front with the blocking
-rule named, rather than returning a bare search failure.
+by the resin share, stock levels, other shop-floor constraints, or the dispensing
+scale. The resin share counts before the stock, so a restocking suggestion always
+fits that share. Constraint combinations that no recipe can satisfy are rejected
+up front with the blocking rule named, rather than returning a bare search failure.
 
 Use `POST /api/target/validate` for source-specific target metadata. It
 accepts `spectrophotometer`, `lab`, `controlled_image`, and `hex` payloads and
@@ -114,10 +134,11 @@ curl -X POST http://127.0.0.1:8000/api/target/validate \
   "workspace": {
     "palette": {"colors": [{"hex": "#ECE1D8", "share": 60}, {"hex": "#EE4C3A", "share": 25}]},
     "inventory": [
-      {"name": "Resin", "color": "#EFE9DB", "available_kg": 230},
+      {"name": "Resin", "color": "#EFE9DB", "available_kg": 230, "resin": true},
       {"name": "Red", "color": "#D92F26", "available_kg": 18, "strength": 10}
     ],
     "batch_kg": 5,
+    "minimum_resin_percent": 90,
     "shop": {"resin": "PP", "tolerance": "ΔE00 1.0"}
   }
 }

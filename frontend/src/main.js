@@ -22,7 +22,7 @@ import { renderSources } from "./features/workspace/sources.mjs";
 import { historyController } from "./storage/conversations.mjs";
 import { mayAsk } from "./features/assistant/shop.mjs";
 import { hideMobile, narrow, toggleRail } from "./components/sidebar.js";
-import { renderHistory, mountIcons, renderRecipe, renderContext, setupSearch, updateStep } from "./components/components.mjs";
+import { renderHistory, mountIcons, renderContext, setupSearch, updateStep } from "./components/components.mjs";
 import { modelSettings } from "./features/assistant/models.mjs";
 import * as shopQuestion from "./features/assistant/shop-question.js";
 import { isExplicit, parseRequest, planSteps, swatchIndex } from "./features/assistant/intent.mjs";
@@ -30,7 +30,7 @@ import { spectrum } from "./features/spectrum/spectrum.mjs";
 import { trialMemory } from "./features/trials/trial-memory.mjs";
 
 const records = new WeakMap();
-const { resultCard, renderColors, recipeCard, showCaption, paletteCard, spectrumCard } = createCards(records, pickColor);
+const { resultCard, renderColors, recipeCard, recipeDetails, showCaption, paletteCard, spectrumCard } = createCards(records, pickColor);
 
 function pickColor(hex, colors, source) {
   if (chatRequest) return;
@@ -59,6 +59,10 @@ $("#calculate").addEventListener("click", async () => {
   const error = $("#errorMessage");
   error.textContent = "";
   const payload = mixPayload();
+  if (Number.isNaN(payload.constraints.minimum_resin_percent)) {
+    error.textContent = t("error_invalid_resin_share");
+    return;
+  }
   const task = ++mixTask;
   button.disabled = true;
   button.querySelector("span").textContent = t("optimizing");
@@ -468,7 +472,7 @@ async function answerQuestion(text, step, file, controller) {
 
 function openWorkspace(matches, allowed, caption) {
   // A recipe from part of the inventory would be wrong, so send all of it or none.
-  const { ingredients } = mixPayload();
+  const { ingredients, constraints } = mixPayload();
   const valid = ingredients.every(item =>
     item.name.trim() && item.available_kg >= 0 && item.strength > 0 && item.cost_per_kg >= 0);
   const inventory = valid ? ingredients : [];
@@ -477,7 +481,8 @@ function openWorkspace(matches, allowed, caption) {
     viewer: attached.viewer, fileName: file?.name, caption,
     readings: chatReadings, digital: trials.snapshot().current?.digital, baseline,
     emission: attached.emission, formula: attached.formula,
-    inventory, batch: Number($("#batchMass").value), shop: preferences.shop, notes: preferences.memory,
+    inventory, batch: Number($("#batchMass").value), resinShare: constraints.minimum_resin_percent,
+    shop: preferences.shop, notes: preferences.memory,
     trials: allowed ? trials.context() : "", pastChats: allowed ? pastChats(matches) : "",
   });
 }
@@ -971,6 +976,7 @@ async function inlineMix({ hex, kg, invalidMass, invalidHex, index }, signal, fr
     ? attached.viewer.source || "full_frame" : "manual";
   payload.batch_kg = kg ?? payload.batch_kg;
   if (!(payload.batch_kg > 0)) return requestData("formula", "invalidMass");
+  if (Number.isNaN(payload.constraints.minimum_resin_percent)) throw new Error(t("error_invalid_resin_share"));
   const result = await toolPost("/api/mix", payload, signal, "unableCalculate");
   showRecipe(result, fromPalette && !hex.length && !viewer.target && !picked);
 }
@@ -1205,9 +1211,10 @@ function snapshotConversation() {
     },
     materials: [...materials.children].map(row => ({
       key: row.dataset.nameKey,
-      values: [...row.querySelectorAll("input")].map(input => input.value),
+      values: [...row.querySelectorAll("input:not(.mat-resin)")].map(input => input.value),
+      resin: row.querySelector(".mat-resin").checked,
     })),
-    batch: $("#batchMass").value,
+    batch: $("#batchMass").value, resinShare: $("#resinShare").value,
     target: state.targetSelected && { hex: $("#targetHex").value, source: state.selectedTargetSource },
     viewer: currentExtraction && {
       file: currentFile, extraction: currentExtraction, source: state.displayedPaletteSource,
@@ -1251,10 +1258,7 @@ function restoreLog(log) {
           const card = resultCard(row.key, row.text);
           if (row.readings) records.get(card).readings = row.readings;
           if (row.colors) renderColors(card, row.colors, row.selectable, row.source);
-          if (row.recipe) {
-            records.get(card).recipe = row.recipe;
-            renderRecipe(card, row.recipe.rows, row.recipe.summary, t);
-          }
+          if (row.recipe) recipeDetails(card, row.recipe);
         }
         break;
       }
@@ -1274,12 +1278,15 @@ function restoreWorkspace(data) {
       addMaterial();
       const row = materials.lastElementChild;
       row.dataset.nameKey = item.key;
-      row.querySelectorAll("input").forEach((input, index) => {
+      row.querySelectorAll("input:not(.mat-resin)").forEach((input, index) => {
         input.value = index === 0 && item.key ? t(item.key) : item.values[index];
       });
+      // Older chats saved no mark. Only the built-in resin is certain to be one.
+      row.querySelector(".mat-resin").checked = item.resin ?? item.key === "materialNaturalResin";
     }
   } else defaults.forEach(addMaterial);
   $("#batchMass").value = data?.batch ?? $("#batchMass").defaultValue;
+  $("#resinShare").value = data?.resinShare ?? $("#resinShare").defaultValue;
   $("#errorMessage").textContent = $("#imageError").textContent = "";
   $("#calculate span").textContent = t("calculateFormula");
   clearResult();

@@ -1,6 +1,7 @@
 import { $ } from "../../components/dom.js";
 import { t } from "../../i18n/index.js";
 import { renderRecipe } from "../../components/components.mjs";
+import { reasonText } from "../formulation/results.js";
 import { drawSpectrum } from "../spectrum/plot.js";
 import { spectrum } from "../spectrum/spectrum.mjs";
 
@@ -42,6 +43,11 @@ export function createCards(records, pickColor) {
     card.append(strip);
   }
 
+  function recipeDetails(card, recipe) {
+    records.get(card).recipe = recipe;
+    renderRecipe(card, recipe, (recipe.reasons ?? []).map(reasonText), t);
+  }
+
   function recipeCard(result, dominant = false) {
     const rows = result.recipe.filter(row => row.mass_kg > 0);
     const target = result.target.hex;
@@ -49,10 +55,9 @@ export function createCards(records, pickColor) {
     const summary = result.batch_kg + " kg · " + metric + " " +
       result.delta_e.toFixed(2) + " · $" + result.total_cost.toFixed(2);
     const card = resultCard("formula", summary);
-    records.get(card).recipe = { rows, summary };
     if (dominant) card.append("\n", t("dominantNote"));
     renderColors(card, [[target, t("target")], [result.predicted.hex, t("predicted")]]);
-    renderRecipe(card, rows, summary, t);
+    recipeDetails(card, { rows, summary, reasons: result.target_reachability?.reasons });
   }
 
   function showCaption(card, caption) {
@@ -84,5 +89,5 @@ export function createCards(records, pickColor) {
     drawSpectrum(card, spectrum(raw));
   }
 
-  return { resultCard, renderColors, recipeCard, showCaption, paletteCard, spectrumCard };
+  return { resultCard, renderColors, recipeCard, recipeDetails, showCaption, paletteCard, spectrumCard };
 }

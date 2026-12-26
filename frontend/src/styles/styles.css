@@ -64,11 +64,12 @@ button { color: inherit; }
 .batch-row { display: flex; justify-content: space-between; align-items: center; padding-bottom: 25px; border-bottom: 1px solid #3d4039; }
 .batch-row label { font-size: 15px; font-weight: 700; }.batch-row p { margin: 5px 0 0; color: #898c84; font-size: 11px; }
 .mass-input { display: flex; align-items: center; border-bottom: 1px solid #74776e; }.mass-input input { background: none; color: white; text-align: right; width: 115px; border: 0; outline: 0; font: 500 27px "DM Mono"; }.mass-input span { font: 500 11px "DM Mono"; color: var(--acid); margin-left: 8px; }
-.table-head, .material-row { display: grid; grid-template-columns: 1.5fr .55fr .85fr .7fr .85fr 26px; gap: 8px; align-items: center; }
+.batch-row + .batch-row { padding-top: 20px; }
+.table-head, .material-row { display: grid; grid-template-columns: 1.5fr .55fr .85fr .7fr .85fr .5fr 26px; gap: 8px; align-items: center; }
 .table-head { color: #71746c; padding: 22px 0 9px; font-size: 8px; }
 .material-row { padding: 9px 0; border-top: 1px solid #292c27; }
 .material-row input { min-width: 0; width: 100%; height: 36px; background: #232620; color: white; border: 1px solid #3e413a; outline: 0; padding: 0 9px; font-size: 11px; }
-.material-row input:focus { border-color: var(--acid); }.material-row input[type=color] { padding: 3px; cursor: pointer; }
+.material-row input:focus { border-color: var(--acid); }.material-row input[type=color] { padding: 3px; cursor: pointer; }.material-row input[type=radio] { width: 16px; height: 16px; margin: 0; padding: 0; color-scheme: dark; accent-color: var(--acid); cursor: pointer; }
 .remove { border: 0; background: none; color: #777a72; font-size: 19px; cursor: pointer; }.remove:hover { color: var(--orange); }
 .add-button { background: none; border: 0; color: #a6a89f; padding: 14px 0; font-size: 11px; cursor: pointer; }.add-button b { color: var(--acid); font-size: 17px; margin-right: 7px; }
 .primary-button { width: 100%; height: 59px; margin-top: 14px; background: var(--acid); border: 0; display: flex; justify-content: space-between; align-items: center; padding: 0 22px; font: 700 12px "DM Mono"; letter-spacing: .08em; cursor: pointer; transition: background .15s, transform .15s; }
@@ -98,7 +99,7 @@ button { color: inherit; }
 }
 @media (max-width: 520px) {
   .workspace { padding-left: 14px; padding-right: 14px; }.analysis-panel, .material-card, .result-card { padding: 20px; }.metrics { grid-template-columns: 1fr 1fr; }.metrics div:last-child { display: none; }
-  .table-head { display: none; }.material-row { grid-template-columns: 1fr 40px 54px 45px 52px 18px; gap: 4px; }.material-row input { padding: 0 4px; font-size: 8px; }
+  .table-head { display: none; }.material-row { grid-template-columns: 1fr 36px 50px 40px 48px 24px 18px; gap: 4px; }.material-row input { padding: 0 4px; font-size: 8px; }
 }
 
 .lab-assistant { max-width: 1220px; margin: 0 auto 54px; padding: 0 24px; }

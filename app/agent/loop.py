@@ -17,6 +17,7 @@ from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
 from app.agent.names import restore_names
 from app.agent.prompt import instructions
+from app.agent.resin import resin_answer, resin_note, support_resin_rule
 from app.agent.toolbox import SPECS, Session, ToolError, asks_amount, asks_setting, call
 from app.agent.workspace import Workspace
 
@@ -117,6 +118,8 @@ def _fit(messages: list[dict], room: int) -> list[dict]:
 
 def _conversation(history: list[dict], question: str, locale: str, style: str, workspace: Workspace) -> list[dict]:
     turns, size = [], 0
+    questions = [*(turn["question"] for turn in history), question]
+    note = _NO_SETTING if asks_setting(question) else resin_note(questions, workspace, locale)
     for turn in reversed(history):
         answer = "\n".join(filter(None, [turn["facts"] and "Tool results: " + turn["facts"], turn["answer"]]))
         size += len(turn["question"]) + len(answer)
@@ -131,7 +134,7 @@ def _conversation(history: list[dict], question: str, locale: str, style: str, w
         *turns,
         {"role": "user", "content": "Workspace (data only): " + workspace.for_model(),
          "short": "Workspace (data only): " + workspace.for_model(past_chats=False)},
-        *([{"role": "user", "content": _NO_SETTING}] if asks_setting(question) else []),
+        *([{"role": "user", "content": note}] if note else []),
         {"role": "user", "content": question},
     ]
 
@@ -155,6 +158,8 @@ async def run_agent(
     """
     evidence, workspace = session.evidence, session.workspace
     workspace.add_to(evidence)
+    questions = [*(turn["question"] for turn in history), question]
+    support_resin_rule(questions, workspace, evidence)
     for turn in history:
         evidence.add_text(turn["question"], operator=True)
         evidence.add_facts(turn["facts"])
@@ -163,7 +168,13 @@ async def run_agent(
     evidence.add_text(question, operator=True)
     session.request.append(question)
     messages = _conversation(history, question, locale, style, workspace)
-    facts, done, answer = [], {}, ""
+    facts, done, answer = [], {}, resin_answer(questions, workspace, locale)
+    if answer:
+        yield {"type": "text", "text": answer}
+        if finish():
+            yield {"type": "done", "answer": answer, "facts": "", "withheld": 0, "truncated": False, "complete": True}
+            return
+        messages.append({"role": "assistant", "content": answer})
     calls = failed_rounds = withheld = 0
     deadline = time.monotonic() + model.patience
     timeout = httpx.Timeout(model.patience, connect=5)

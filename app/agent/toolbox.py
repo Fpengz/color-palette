@@ -22,7 +22,6 @@ from app.api.schemas.lab import LabComparison
 from app.color import compare_lab, hex_readings, parse_hex
 from app.color.guidance import STEPS, VISIBILITY, progress, shifts, trial_plan
 from app.errors import CodedError
-from app.formulation import DigitalFormulationRequest, Ingredient, RecipeConstraints
 from app.formulation.policy import DISPENSING_UNIT_KG
 from app.formulation.runtime import FormulationBusy, FormulationTimeout, formulation_runtime
 
@@ -160,14 +159,13 @@ def color_of(reference: str, session: Session) -> str:
     )
 
 
-def ingredients_of(request: MixRequest) -> tuple[Ingredient, ...]:
-    return tuple(
-        Ingredient(
-            name=item.name, color=parse_hex(item.color), available_kg=item.available_kg,
-            cost_per_kg=item.cost_per_kg, strength=item.strength,
-        )
-        for item in request.ingredients
-    )
+def _support(params: dict, evidence: Evidence) -> None:
+    """Let the answer repeat the masses and shares in a message from the recipe engine."""
+    for key, value in params.items():
+        if isinstance(value, int | float) and key.endswith("_kg"):
+            evidence.kilograms.append(value)
+        elif isinstance(value, int | float) and key.endswith("_percent"):
+            evidence.percentages.append(value)
 
 
 def _check_batch(kilograms: float | None, session: Session) -> None:
@@ -215,10 +213,9 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
         request = MixRequest(
             target=target, target_source=palette.source if from_photo else "manual",
             batch_kg=batch, ingredients=workspace.inventory,
+            constraints={"minimum_resin_percent": workspace.minimum_resin_percent},
         )
-        result = await formulation_runtime.solve(
-            DigitalFormulationRequest(request.target, request.batch_kg, ingredients_of(request), RecipeConstraints())
-        )
+        result = await formulation_runtime.solve(request.formulation())
     except FormulationBusy as exc:
         raise ToolError("The recipe engine is busy. Try once more.", "formulation_busy", {"queued": exc.queued}) from exc
     except FormulationTimeout as exc:
@@ -226,6 +223,7 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
     except ValidationError as exc:
         raise ToolError(f"The inventory or batch is not valid: {exc.errors()[0]['msg']}") from exc
     except CodedError as exc:
+        _support(exc.params, evidence)
         raise ToolError(str(exc), exc.code or "formulation_failed", exc.params) from exc
     except ValueError as exc:
         raise ToolError(str(exc), "formulation_failed") from exc
@@ -239,6 +237,8 @@ async def mix_recipe(args: MixInput, session: Session) -> ToolResult:
     )
     workspace.add_to(evidence)
     reach = result["target_reachability"]
+    for reason in reach["reasons"]:
+        _support(reason["params"], evidence)
     lab = result["comparison_lab"]
     gap = compare_lab(lab["target"], lab["predicted"])
     # Leave out an axis that nobody could see on its own.
