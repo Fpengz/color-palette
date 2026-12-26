@@ -27,10 +27,18 @@ _THEIRS = (
     r"|\b(?:target|standard|reference|approved|original)\b|(?<!my )(?<!our )\bsample\b"
     r"|(?<!给)(?<!不是)(?:客户|客人|对方|他们)(?!说|觉得|认为|反映|投诉|告诉|嫌)|标准|标样|目标"
     r"|(?<!我的)(?<!们的)(?<![打做]的)(?<!自己的)样[品板件]")
-_OURS = (
-    r"(?<!not )(?<!n't )\b(?:my|mine|ours?)\b(?! (?:customer|client|photo|picture|target|standard|reference))|\b(?:product|production|batch)\b"
-    r"|(?<!不是)我(?!们?(?:觉得|想|看|认为|猜|不|分|的?(?:客|照片|图|目标|标)))|自己|(?<!的)[产成]品")
-_OWNER = re.compile(rf"({_THEIRS})|{_OURS}", re.IGNORECASE)
+# "My goal", "our spec" and "我要的" are what the operator wants, so only words for a part or the value itself may follow.
+_NO_PART = r"(?!(?:customer|client|photo|picture|target|standard|reference|approved|original|master|goal|spec)s?\b)"
+OURS = (
+    r"(?<!not )(?<!n't )\b(?:mine|ours|(?:my|our)(?="
+    rf"(?: {_NO_PART}[\w-]+){{0,2}} (?:part|piece|sample|plaque|chip|panel|product|production|batch|trial|one|result|reading|measurement)s?\b"
+    rf"|\s*:?\s*(?:(?:number|swatch|no\.?|the)\s*)*(?:[#\d]|(?:{_WORDS})\b)))\b"
+    r"|(?<!不是)(?<!给)(?<!告诉)我们?(?:自己)?(?:这?边)?(?:生产|[制打]?[做作]|打|注塑|测)?(?:出来)?的?"
+    rf"(?=\s*(?:是|[:：,，.。;；、)）\d第]|[{_DIGITS}]号|和|跟|与|比|$|(?!目标|标准|标样|客|参考)[^\s\d，。,和跟与]{{0,3}}(?:件|产品|成品|小样|板子|样[品板])))"
+    r"|自己")
+# "Sample" and "batch" alone do not say whose they are.
+_WEAK = re.compile(r"sample|product|production|batch|样[品板件]|[产成]品|这批", re.IGNORECASE)
+_OWNER = re.compile(rf"({_THEIRS})|{OURS}|\b(?:product|production|batch)\b|(?<!的)[产成]品|这批", re.IGNORECASE)
 _BOTH = re.compile(r"(?:\bboth\b|都)[^.,;，。；]*$", re.IGNORECASE)
 # Words that part a number from a label, as in "lighter than 3, which is mine", and words that only list both owners.
 APART = re.compile(
@@ -74,14 +82,17 @@ def told_apart(text: str) -> tuple[int, int] | None:
     return (positions[0], positions[1]) if theirs else (positions[1], positions[0])
 
 
-def theirs_first(text: str, first: tuple[int, int], second: tuple[int, int]) -> bool | None:
+def theirs_first(text: str, first: tuple[int, int], second: tuple[int, int], *, named: bool = False) -> bool | None:
     """Tell whether the first of two marked places in ``text`` is the customer's and the second the operator's own.
 
-    The labels may stand before or after them. Return nothing when the wording leaves a doubt.
+    The labels may stand before or after them. Return nothing when the wording leaves a doubt. With ``named``, a
+    sample and a batch are not enough: one label has to say whose it is.
     """
+    if named and all(_WEAK.fullmatch(found[0]) for found in _OWNER.finditer(text)):
+        return None
     labels = [(bool(found[1]), found.span()) for found in _OWNER.finditer(text)]
     # "The sample the customer gave me" names one owner twice, so only a change counts.
-    owners = [(theirs, [span for _, span in named]) for theirs, named in groupby(labels, key=lambda label: label[0])]
+    owners = [(theirs, [span for _, span in group]) for theirs, group in groupby(labels, key=lambda label: label[0])]
     if len(owners) != 2:
         return None
     (theirs, early), (_, late) = owners
@@ -91,6 +102,9 @@ def theirs_first(text: str, first: tuple[int, int], second: tuple[int, int]) -> 
         return theirs if _LISTED.fullmatch(words) else None
     if first < early[0] and _STOP.search(_gap(text, first, early)) and not _STOP.search(_gap(text, second, early)):
         # In "60 0 2, mine 57 1 4" the label belongs to the value after it.
+        return None
+    if late[-1] < second and _STOP.search(_gap(text, second, late)) and not _STOP.search(_gap(text, first, late)):
+        # In "sample 57 1 4 from my part, spec 60 0 2" both labels belong to the value before them.
         return None
     return None if APART.search(_gap(text, first, early)) or APART.search(_gap(text, second, late)) else theirs
 

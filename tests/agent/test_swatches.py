@@ -39,6 +39,11 @@ def test_the_operator_says_which_color_is_whose(text):
     assert told_apart(text) == (4, 3)
 
 
+@pytest.mark.parametrize("text", ["4 is the sample, my goal is 3", "4号是样品，我要的是3号", "客户给我的是4号，3号是样品"])
+def test_a_goal_is_not_the_operators_part(text):
+    assert told_apart(text) is None
+
+
 def test_both_parts_can_be_one_color():
     assert told_apart("They are both the third color") == told_apart("两个都是3号") == (3, 3)
     assert told_apart("Both parts are in the photo, 3 is mine") is None

@@ -1,3 +1,5 @@
+from itertools import product
+
 import pytest
 
 from app.agent.grounding import Evidence, GroundedText, grounded, masses, numbers, target_first
@@ -231,6 +233,45 @@ def test_labels_after_the_values_or_in_a_list_count_too(text):
 ])
 def test_a_doubt_about_whose_value_it_is_is_left_to_the_model(text):
     assert target_first(text, A, B) is None
+
+
+@pytest.mark.parametrize("text", [
+    "The sample is 57.2, 0.8, 4.1, my goal is 60, 0, 2", "样品 57.2, 0.8, 4.1，我要的是 60, 0, 2", "样品 57.2, 0.8, 4.1，我们要的颜色 60, 0, 2",
+    "样品 57.2, 0.8, 4.1，我们的色板 60, 0, 2", "客户给的样品 60, 0, 2，这批货 57.2, 0.8, 4.1", "这批货 57.2, 0.8, 4.1，标准 60, 0, 2", "我们要 60, 0, 2，实测 57.2, 0.8, 4.1", "My color should be 60, 0, 2, measured 57.2, 0.8, 4.1",
+])
+def test_the_operators_goal_is_not_their_part(text):
+    assert target_first(text, A, B) is True
+    assert target_first(text, B, A) is False
+
+
+@pytest.mark.parametrize("text", [
+    "Target and sample: 60, 0, 2 and 57.2, 0.8, 4.1", "Target vs sample: 60, 0, 2 vs 57.2, 0.8, 4.1", "Target compared to sample: 60, 0, 2 and 57.2, 0.8, 4.1",
+    "Compare target and sample: 60, 0, 2, 57.2, 0.8, 4.1", "Goal and sample: 60, 0, 2 and 57.2, 0.8, 4.1", "Sample and target: 57.2, 0.8, 4.1 and 60, 0, 2",
+    "目标和样品：60, 0, 2，57.2, 0.8, 4.1", "目标与实测分别为 60, 0, 2 和 57.2, 0.8, 4.1", "样品和标准：57.2, 0.8, 4.1，60, 0, 2",
+])
+def test_two_labels_before_both_values_never_swap_them(text):
+    assert target_first(text, A, B) in (None, True)
+
+
+@pytest.mark.parametrize("targets,samples,gaps,joiner", [
+    (["Target", "Our standard is", "The customer's sample is", "My goal is", "Our spec is", "We want", "The approved sample is", "Master"],
+     ["Sample", "My sample is", "We measured", "mine", "Our part:", "This batch is", "The trial came out", "The new plaque is"], [", ", " and ", ". ", " vs "], " and "),
+    (["目标", "我们的标准是", "客户要的是", "我要的是", "我们的色板", "客户的样品", "客户给我的样板是", "标样"],
+     ["样品是", "我的样品", "实测", "我们测出来", "我的件", "这批货", "成品", "自己的"], ["，", "；", "。", "，但是"], "和"),
+])
+def test_no_pair_of_labels_swaps_the_values(targets, samples, gaps, joiner):
+    a, b = "60, 0, 2", "57.2, 0.8, 4.1"
+    texts = [text for target, sample, gap in product(targets, samples, gaps) for text in (
+        f"{target} {a}{gap}{sample} {b}", f"{sample} {b}{gap}{target} {a}", f"{a} {target}{gap}{b} {sample}",
+        f"{target}{joiner}{sample}: {a}, {b}", f"{sample}{joiner}{target}: {b}, {a}")]
+    assert [text for text in texts if target_first(text, A, B) is False] == []
+
+
+@pytest.mark.parametrize("text", ["Sample 57.2, 0.8, 4.1, our spec 60, 0, 2", "The sample 57.2, 0.8, 4.1 vs our spec 60, 0, 2", "样品 57.2, 0.8, 4.1，产品标准色 60, 0, 2",
+    "Sample 57.2, 0.8, 4.1 from my part, spec 60, 0, 2", "Sample 57.2, 0.8, 4.1 from batch 12, spec 60, 0, 2",
+])
+def test_a_specification_is_never_taken_for_the_part(text):
+    assert target_first(text, A, B) is not False
 
 
 def test_colors_use_the_same_order():

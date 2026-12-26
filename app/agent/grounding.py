@@ -15,7 +15,7 @@ from itertools import pairwise
 from app.agent.amounts import (
     HEX, MARKER, NUMBER, READING, UNITS, Amount, Topic, amounts, clean, color_as_dose, masses, numbers, plain, topic_of,
 )
-from app.agent.swatches import APART, theirs_first
+from app.agent.swatches import APART, OURS, theirs_first
 
 _SCALING = re.compile(r"\b(?:double|twice|half|halve)\b|加倍|翻倍|两倍|一半|减半", re.IGNORECASE)
 # A material named only "Red" cannot be told apart from the color.
@@ -42,8 +42,10 @@ _GENERAL = re.compile(
 
 _TARGET = re.compile(r"\b(?:target|standard|reference|master)\b|目标|标准|标样|参考", re.IGNORECASE)
 _SAMPLE = re.compile(
-    r"\b(?:sample|measured|plaque|chip|trial|batch|came out|we got|ours?|my|mine)\b"
-    r"|样品|样板|小样|实测|测得|打出|板子|我的|我们|自己|产品|成品|零件", re.IGNORECASE)
+    r"\b(?:sample|measured|plaque|chip|trial|batch|came out|we got)\b"
+    rf"|样品|样板|小样|实测|测得|打出|板子|产品|成品|零件|这批|{OURS}", re.IGNORECASE)
+_LISTS = re.compile(r"and|or|vs|versus|[和跟与或]", re.IGNORECASE)
+_SENTENCE = re.compile(r"(?<!\bno)[.!?](?!\d)|[。！？\n]", re.IGNORECASE)
 # "The customer's sample" is the target, although it is called a sample.
 _THEIRS = re.compile(
     r"\b(?:(?:customer|client)(?:'?s'?)?|(?:(?:customer|client)'?s'?|their) \w+|their) (?:sample|plaque|chip|part|piece|panel)s?\b"
@@ -64,6 +66,22 @@ def _find(text: str, value: str | tuple[float, ...]) -> tuple[int, int] | None:
     return None
 
 
+def _is_target(part: str) -> bool | None:
+    """Tell whether the words before a value call it the target or the sample. Return nothing when they do not say."""
+    sentence = _THEIRS.sub(" target ", _SENTENCE.split(part)[-1])
+    # A label before "than" does not belong to the value.
+    cuts = list(APART.finditer(sentence))
+    start, end = cuts[-1].span() if cuts else (0, 0)
+    before, near = sentence[:start], sentence[end:]
+    target, sample = bool(_TARGET.search(near)), bool(_SAMPLE.search(near))
+    if target == sample:
+        return None
+    # "Target and sample: A, B" names both before the first value, so the nearer label is not its own.
+    other = (_SAMPLE if target else _TARGET).search(before)
+    listed = cuts and _LISTS.fullmatch(cuts[-1][0]) and re.search(r"\w", before)
+    return None if other or listed else target
+
+
 def target_first(text: str, first: str | tuple[float, ...], second: str | tuple[float, ...]) -> bool | None:
     """Tell whether ``first`` is the operator's target, or None when the text does not say.
 
@@ -76,16 +94,10 @@ def target_first(text: str, first: str | tuple[float, ...], second: str | tuple[
     swapped = b < a
     if swapped:
         a, b = b, a
-    if (theirs := theirs_first(text, a, b)) is not None:
+    if (theirs := theirs_first(text, a, b, named=True)) is not None:
         return theirs != swapped
     between = text[a[1]:b[0]]
-    roles = []
-    for part in (text[:a[0]], between):
-        # A label before "than" or in the sentence before does not belong to the value.
-        part = _THEIRS.sub(" target ", APART.split(part)[-1])
-        target, sample = bool(_TARGET.search(part)), bool(_SAMPLE.search(part))
-        roles.append(target if target != sample else None)
-    early, late = roles
+    early, late = _is_target(text[:a[0]]), _is_target(between)
     if early is None and late is None:
         if _TARGET.search(text) or _SAMPLE.search(text) or not _JOINED.fullmatch(between):
             return None
