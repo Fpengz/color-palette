@@ -49,12 +49,6 @@ def srgb_to_linear(rgb: np.ndarray) -> np.ndarray:
     return np.where(values <= 0.04045, values / 12.92, ((values + 0.055) / 1.055) ** 2.4)
 
 
-def linear_to_srgb(linear: np.ndarray) -> np.ndarray:
-    values = np.clip(np.asarray(linear, dtype=float), 0.0, 1.0)
-    srgb = np.where(values <= 0.0031308, 12.92 * values, 1.055 * values ** (1 / 2.4) - 0.055)
-    return np.clip(np.rint(srgb * 255), 0, 255).astype(int)
-
-
 LINEAR_RGB_TO_XYZ = np.array(
     [[0.4124564, 0.2126729, 0.0193339],
      [0.3575761, 0.7151522, 0.1191920],
