@@ -619,6 +619,41 @@ def test_a_color_is_never_compared_with_itself_after_a_complaint():
     assert "both parts as one color" in requests[1]["messages"][-1]["content"] and not events[-1]["facts"]
 
 
+def test_colors_compared_on_the_screen_do_not_answer_a_complaint():
+    ask = COMPLAINT["question"]
+    stale = {**BOTH, "readings": {"target": [93, 0, 4], "measured": [92, 0, 14]}, "digital_readings": True}
+    events, requests = run(ask, [calls(("compare_colors", {})), says("Please measure both.")], workspace=stale)
+    messages = [message["content"] for message in requests[0]["messages"]]
+    assert "same color meter" in messages[-2] and '"readings"' not in messages[-3]
+    assert kinds(events)[:2] == ["tool_start", "tool_error"]
+
+
+@pytest.mark.parametrize("digital", [True, False])
+def test_open_readings_do_not_allow_a_guess_about_a_photo(digital):
+    workspace = {**BOTH, "readings": {"target": [60, 0, 2], "measured": [57, 1, 4]}, "digital_readings": digital}
+    events, requests = run(COMPLAINT["question"], [
+        calls(("compare_colors", {"target": "swatch 3", "sample": "swatch 2"})), says("Which one is yours?")], workspace=workspace)
+    assert kinds(events)[:2] == ["tool_start", "tool_error"]
+    assert ("without target and sample" in requests[1]["messages"][-1]["content"]) is not digital
+
+
+@pytest.mark.parametrize("arguments", [{}, {"target": "target", "sample": "sample"}, {"target": "60, 0, 2", "sample": "57, 1, 4"}])
+def test_measured_readings_still_answer_a_complaint(arguments):
+    events, requests = run(COMPLAINT["question"], [
+        calls(("compare_colors", arguments)), calls(("plan_trial", {})), says("Try a little less yellow first."),
+    ], workspace={**BOTH, "readings": {"target": [60, 0, 2], "measured": [57, 1, 4]}})
+    assert "your part is darker" in requests[1]["messages"][-1]["content"] and events[-1]["complete"]
+
+
+@pytest.mark.parametrize("ask,answer", [
+    ("客户说我的件偏黄，帮我写个回复", "您好，我们的产品颜色偏黄，我们会重新调整。"),
+    ("客户的 92.1 -0.5 3.2，我的件 90.8 0.1 8.9", "可以这样回复客户：“您好。我们的产品偏黄，会重新调整。”"),
+])
+def test_a_reply_for_the_customer_keeps_the_operators_voice(ask, answer):
+    events, _ = run(ask, [says(answer)])
+    assert events[-1]["answer"] == answer
+
+
 def test_the_answer_uses_the_name_in_the_stock():
     mix = calls(("mix_recipe", {"target": "#D8503F", "amount": 5, "unit": "kg"}))
     recipe = next(e for e in run("用 5 公斤配 #D8503F", [mix, says("请先做小样。")])[0] if e["type"] == "tool_done")["data"]["recipe"]

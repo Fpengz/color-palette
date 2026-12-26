@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agent.names import restore_names, your_part
+from app.agent.names import asks_draft, restore_names, your_part
 from app.agent.workspace import Dose
 
 DOSES = [
@@ -39,6 +39,26 @@ def test_equal_doses_are_not_guessed():
 @pytest.mark.parametrize("text,expected", [
     ("我的件比客户的样品更黄。", "您的件比客户的样品更黄。"), ("我们的产品偏暗，客户的样品更亮。", "您的产品偏暗，客户的样品更亮。"),
     ("我的建议是先做小样。", "我的建议是先做小样。"), ("您的零件偏黄。", "您的零件偏黄。"),
+    ("说明：我的件偏黄。", "说明：您的件偏黄。"), ('The part is 5" long. 我的件偏黄。', 'The part is 5" long. 您的件偏黄。'),
 ])
 def test_the_operators_part_is_theirs(text, expected):
     assert your_part(text) == expected
+
+
+@pytest.mark.parametrize("text", [
+    "您可以这样回复客户：“我们的产品颜色偏黄，我们会重新调整。”", '可以写："我们的产品偏黄。"', "回复客户：我们的产品偏黄。", "「我们的样品偏黄」",
+])
+def test_words_meant_for_the_customer_are_left_alone(text):
+    assert your_part(text) == text
+
+
+def test_a_draft_can_start_in_an_earlier_sentence():
+    assert your_part("我们的产品偏黄。", "可以这样回复：“您好。") == "我们的产品偏黄。"
+    assert your_part("我们的产品偏黄。", "可以这样回复：“您好。”") == "您的产品偏黄。"
+
+
+@pytest.mark.parametrize("text,asked", [
+    ("帮我写个回复", True), ("怎么跟客户说？", True), ("帮我起草一封邮件", True), ("我写错了，我的件是 90 0 9", False), ("客户说我的件偏黄", False), ("模拟一下配方", False),
+])
+def test_a_request_for_a_draft_is_recognized(text, asked):
+    assert asks_draft(text) is asked

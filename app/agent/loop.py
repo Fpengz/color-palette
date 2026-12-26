@@ -13,10 +13,10 @@ from contextlib import aclosing
 import httpx
 
 from app.agent.advice import skips_trial, trial_reminder, wrong_way
-from app.agent.complaint import complaint_note, is_open
+from app.agent.complaint import complaint_note, is_open, screen_only
 from app.agent.grounding import GroundedText
 from app.agent.model_client import REPLY_TOKENS, ModelBusy, ModelClient, ModelUnavailable, Reply
-from app.agent.names import restore_names, your_part
+from app.agent.names import asks_draft, restore_names, your_part
 from app.agent.prompt import instructions
 from app.agent.resin import resin_answer, resin_note, support_resin_rule
 from app.agent.toolbox import SPECS, Session, ToolError, asks_amount, asks_setting, call
@@ -159,8 +159,11 @@ async def run_agent(
     ``finish`` closes the run unless another message is waiting.
     """
     evidence, workspace = session.evidence, session.workspace
-    workspace.add_to(evidence)
     questions = [*(turn["question"] for turn in history), question]
+    if screen_only(questions, workspace):
+        # Two colors compared on the screen are not the part and the customer's sample.
+        workspace.readings, workspace.digital_readings, workspace.baseline = None, False, None
+    workspace.add_to(evidence)
     support_resin_rule(questions, workspace, evidence)
     for turn in history:
         evidence.add_text(turn["question"], operator=True)
@@ -243,7 +246,10 @@ async def run_agent(
                         continue
                     else:
                         text = grounded.feed(item)
-                    text = your_part(restore_names(text, doses))
+                    text = restore_names(text, doses)
+                    # A reply written for the customer speaks for the operator, so "我们的产品" is right there.
+                    if not any(map(asks_draft, session.request)):
+                        text = your_part(text, shown)
                     if text and not guessing:
                         shown += text
                         yield {"type": "text", "text": text}

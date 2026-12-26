@@ -337,14 +337,21 @@ def _given(value: str, session: Session) -> bool:
     return codes <= typed if codes else len(numbers(value)) == 3
 
 
+def _names_open_reading(value: str, session: Session) -> bool:
+    return session.workspace.readings is not None and _current(value, session) is not None
+
+
 def _parts_in_photo(args: CompareInput, session: Session) -> tuple[str, str]:
     """Take the two parts of a complaint from an open photo. A guess at which color is whose could reverse the advice."""
     _require_typed(session, tuple(numbers(args.target)), tuple(numbers(args.sample)))
+    told = _told_colors(session)
+    if told is None and session.workspace.readings is not None:
+        raise ToolError("Readings of both parts are already open. Call compare_colors without target and sample to use them. "
+                        "Do not guess which color in a photo is whose.")
     if session.workspace.palette is None or any(_LAB.search(clean(text)) for text in session.request):
         raise ToolError("The comparison needs the customer's sample and the operator's own part. Call ask_user with need 'readings' for what "
                         "is missing: the three numbers L, a and b of each, from the same color meter. Without a meter, one photo of both "
                         "side by side in even light also helps. Do not ask for a color code.")
-    told = _told_colors(session)
     if told is None:
         raise ToolError("The operator has not said clearly which color in the photo is which. Call ask_user with need 'other' and ask: "
                         "Under the photo, which number is the customer's sample, and which number is your own part? "
@@ -366,7 +373,9 @@ async def compare_colors(args: CompareInput, session: Session) -> ToolResult:
     elif args.target is None or args.sample is None:
         raise ToolError("Give both target and sample, or neither to use the current readings.")
     else:
-        if session.complaint and workspace.readings is None and not (_given(args.target, session) and _given(args.sample, session)):
+        if session.complaint and not all(
+            _given(value, session) or _names_open_reading(value, session) for value in (args.target, args.sample)
+        ):
             kind, (target, sample) = "hex", _parts_in_photo(args, session)
         else:
             (kind, target), (other, sample) = _side(args.target, args.sample, session), _side(args.sample, args.target, session)

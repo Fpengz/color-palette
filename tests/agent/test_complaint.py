@@ -2,7 +2,7 @@
 
 import pytest
 
-from app.agent.complaint import complaint_note, is_open, looks_off
+from app.agent.complaint import complaint_note, is_open, looks_off, screen_only
 from app.agent.workspace import Workspace
 
 READINGS = {"target": [60, 0, 2], "measured": [57.2, 0.8, 4.1]}
@@ -44,6 +44,10 @@ def test_comparing_the_colors_in_a_photo_is_no_complaint(message):
     ("第二个是客户的，第一个是我的", COMPARE), ("2 and 1", COMPARE), ("1 is mine, it's too yellow", COMPARE), ("客户的是2，我的是1，我的偏黄", COMPARE),
     ("I can’t tell, they look the same in the photo", TOO_CLOSE), ("I don't know which is mine", TOO_CLOSE), ("照片里看起来一样，我分不出来", TOO_CLOSE), ("看不出区别", TOO_CLOSE),
     ("另一个客户也说颜色偏红", MEASURE), ("Another customer says the parts look too dark", MEASURE),
+    ("I uploaded it", WHICH), ("Here is the picture", WHICH), ("I don't have a meter", WHICH), ("Done", WHICH), ("I've sent it", WHICH), ("好了", WHICH), ("拍好了", WHICH), ("深一点的是我的", WHICH), ("What should I do now?", WHICH), ("照片发了，接下来怎么办？", WHICH),
+    # Another subject gets its own answer.
+    ("Thanks", None), ("谢谢", None), ("What does ΔE00 mean?", None), ("什么是同色异谱？", None), ("How much does a color meter cost?", None),
+    ("What is the minimum resin share?", None), ("Remember we always use PP", None),
     ("用 5 公斤配第一个颜色", None), ("Match the second color", None), ("#F2E8CB 是我的，#EDECE3 是客户的", None),
     ("客户的样品 92.1 -0.5 3.2，我的件 90.8 0.1 8.9", None), ("customer 92 0 3, mine 90 0 9", None),
 ])
@@ -84,3 +88,16 @@ def test_a_complaint_stays_open_until_another_job(later, still_open):
 ])
 def test_other_messages_come_without_the_note(message):
     assert not looks_off(message)
+
+
+@pytest.mark.parametrize("questions,expected", [
+    # Two colors compared on the screen say nothing about a part.
+    ([COMPLAINT], True), (["Is the second color darker than the third?", COMPLAINT], True), ([COMPLAINT, "2 is theirs, 1 is mine"], True),
+    # Once the operator has said whose colors they are, the readings belong to the complaint.
+    ([COMPLAINT, "2 is theirs, 1 is mine", "What should I try next?"], False), ([COMPLAINT, "2 is theirs, 1 is mine", "It is still too yellow"], False),
+    ([COMPLAINT, "2 is theirs, 1 is mine", "Mix 5 kg of #D8503F", COMPLAINT], True),
+    (["Is the second color darker than the third?"], False),
+])
+def test_screen_colors_do_not_settle_a_complaint(questions, expected):
+    assert screen_only(questions, Workspace(palette=PHOTO, readings=READINGS, digital_readings=True)) is expected
+    assert not screen_only(questions, Workspace(palette=PHOTO, readings=READINGS)) and not screen_only(questions, Workspace(palette=PHOTO))

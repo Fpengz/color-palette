@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 
 from app.agent.amounts import HEX, numbers
-from app.agent.swatches import is_about_swatches, swatches_named
+from app.agent.swatches import is_about_swatches, swatches_named, told_apart
 from app.agent.workspace import Workspace
 
 _COLOR = r"(?:yellow|red|blue|green|black|white|gr[ae]y|brown|orange|purple|pink|dark|light|bright|dull|pale)"
@@ -67,6 +67,16 @@ _CANNOT_TELL = re.compile(
     r"|(?<!你)(?<!你们)[分看认辨]辨?不[出清开]|不确定|不知道[哪是]|(?:看|是|都|色|两个)[^，。？！?]{0,4}(?<!不)一样|差不多|没[有什么]{0,2}[区差]别",
     re.IGNORECASE)
 
+# With a photo open, only a reply about the photo, the parts or the next step gets a note. "Thanks" and "what does ΔE00
+# mean?" do not. Nothing is lost when a reply is missed, because compare_colors asks the same question.
+_REPLY = re.compile(
+    r"\b(?:photos?|pictures?|pics?|images?|files?|upload\w*|attach\w*|customer'?s|client'?s|theirs|mine|ours|my (?:part|piece|sample)|left|right)\b"
+    r"|\b(?:no|without|have|got|own|lack)\b[^.,;?!]{0,16}\bmeter\b|\b(?:can|can't|cannot) (?:you )?see\b|\byou can't\b"
+    r"|\bwhat (?:now|next)\b|\b(?:what|how) (?:do|should|can) (?:i|we) (?:do|fix|correct|change|adjust|try)\b"
+    r"|^\W*(?:ok(?:ay)?\W+)?done\b|\bhere (?:it is|you go|they are)\b|\bsent (?:it|them|you)\b|\bphone\b|\benough\b"
+    r"|照片|图片|相片|合照|文件|上传|添加|[发拍传]好?了|^\W*好了|在这里|手机|客户的|我们?的(?:零?件|样|产品|是|$)|左边|右边|没有?[^，。？！?]{0,6}(?:测色仪|色差仪|仪器)"
+    r"|看不|看得?出|怎么[办处调改]|如何[处调改]|接下来|下一步", re.IGNORECASE)
+
 
 def _gives_values(text: str) -> bool:
     return bool(HEX.search(text)) or len(numbers(text)) > 2
@@ -93,6 +103,23 @@ def is_open(questions: list[str], workspace: Workspace) -> bool:
     return False
 
 
+def screen_only(questions: list[str], workspace: Workspace) -> bool:
+    """Tell whether a complaint is open and the only readings are colors that nobody said were the two parts.
+
+    An earlier "is the second darker than the third?" leaves such readings behind.
+    """
+    if not (workspace.readings and workspace.digital_readings):
+        return False
+    told = False
+    for question in reversed(questions[:-1]):
+        if _OTHER_JOB.search(question.replace("’", "'")):
+            break
+        told = told or told_apart(question) is not None or len(HEX.findall(question)) > 1
+        if _complains(question, workspace):
+            return not told
+    return _complains(questions[-1], workspace)
+
+
 def complaint_note(questions: list[str], workspace: Workspace) -> str:
     """Tell the model what comes next. Return nothing once there are readings to work with."""
     asked = questions[-1]
@@ -103,6 +130,9 @@ def complaint_note(questions: list[str], workspace: Workspace) -> str:
         return _COMPARE
     if _complains(asked, workspace):
         return _MEASURE
+    asked = asked.replace("’", "'")
     if not workspace.palette:
         return ""
-    return _TOO_CLOSE if _CANNOT_TELL.search(asked.replace("’", "'")) else _WHICH
+    if _CANNOT_TELL.search(asked):
+        return _TOO_CLOSE
+    return _WHICH if _REPLY.search(asked) else ""

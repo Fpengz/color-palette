@@ -21,6 +21,10 @@ _DOSE = re.compile(
 # Words before the name in a sentence, as in "配方使用天然树脂 95.92%".
 _LEAD = re.compile(r".*(?:使用了?|采用了?|包括|含有?|加入了?|添加了?|少量的?|需要?|以及|和|与|及|是|为)")
 _MY_PART = re.compile(r"我们?的(?=零?件|样[品件板]|产品|成品)")
+# "帮我写个回复" and "怎么跟客户说" ask for words that the operator will send.
+_ASKS_DRAFT = re.compile(r"写(?:[一个封段份句条给信]|邮件|回复)|草拟|起草|翻译|润色|(?:怎么|如何)[^，。？?]{0,6}(?:回复|答复|回答|告诉|说)|(?:回复|答复)客户")
+# "可以这样回复客户：" starts such words too. Quotation marks show where they end.
+_DRAFT = re.compile(r"(?:回复|答复|告诉|转告|发给|写给|话术|[跟和对向]客户说)[^。！？\n：:]{0,20}[：:](?!\s*[\"“「『])")
 _NOT_A_NAME = re.compile(r"[批配制做样]|生成|总|共|^(?:公斤|千克|克)$|[占约]|比例|含量|用量|重量|质量")
 
 
@@ -54,6 +58,17 @@ def restore_names(text: str, doses: Iterable[Dose]) -> str:
     return _DOSE.sub(restore, text)
 
 
-def your_part(text: str) -> str:
-    """Give a part back to the operator where a model repeated their "我的件"."""
-    return _MY_PART.sub("您的", text)
+def asks_draft(text: str) -> bool:
+    """Tell whether the operator asks for words to send to someone else."""
+    return bool(_ASKS_DRAFT.search(text))
+
+
+def _is_draft(before: str) -> bool:
+    """Tell whether the text after ``before`` is quoted, or written for the customer."""
+    quoted = any(before.count(start) > before.count(end) for start, end in ("“”", "「」", "『』"))
+    return quoted or len(re.findall(r'(?<!\d)"', before)) % 2 == 1 or bool(_DRAFT.search(before))
+
+
+def your_part(text: str, before: str = "") -> str:
+    """Give a part back to the operator where a model repeated their "我的件". ``before`` is the answer so far."""
+    return _MY_PART.sub(lambda match: match[0] if _is_draft(before + text[:match.end()]) else "您的", text)
