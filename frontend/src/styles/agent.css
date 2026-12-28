@@ -222,8 +222,23 @@ dialog .lab-assistant { padding:20px; margin:0; }
   #chatControls .model-quick { padding:0 5px; }
   .workspace { padding:8px; }
   .material-card,.result-card,.analysis-panel { padding:12px; min-width:0; }
-  .material-row { grid-template-columns:minmax(48px,1fr) 32px 44px 36px 40px 24px 16px; }
-  .material-row input { font-size:11px; }
+  .table-head { display:none; }
+  .material-row { grid-template-columns:repeat(3,minmax(0,1fr)) 44px; gap:8px; padding:14px 0; align-items:end; }
+  .material-row input { height:44px; padding:0 8px; font-size:16px; }
+  .mat-name { grid-column:1/3; }
+  .material-row .remove { grid-area:1/4; height:44px; padding:0; font-size:24px; color:#a4a69f; }
+  .mat-field { display:block; min-width:0; }
+  .mat-field span { display:block; margin-bottom:4px; color:#a4a69f; font-size:12px; text-transform:lowercase; }
+  .mat-field span::first-letter { text-transform:uppercase; }
+  .material-row input[type=radio] { display:block; width:24px; height:24px; margin:14px auto 10px; }
+  .mat-field:has(.mat-resin) { text-align:center; }
+  .mass-input input { min-width:0; }
+  .panel-label,.panel-label small,.result-header,.selection-help,.source-button,.swatch::after,
+  .target-control label,.target-control small,.color-field button,.metrics span,.metrics b,
+  .batch-row p,.mass-input span,.add-button,.workspace .error,.match-visual span,.match-score span,.match-score p,
+  .why-head,.why-status,.why-list li,.empty-result,.recipe-row span,.result-total span,.model-note { font-size:12px; }
+  .recipe-row b,.recipe-row>strong { font-size:14px; }
+  .source-button,.add-button { min-height:44px; }
   .inline-result { padding:13px; }
   .mix-list { font-size:12px; }
   .mix-list td { padding-left:6px; }

@@ -21,10 +21,10 @@ export function addMaterial(item = { nameKey: "newPigment", color: "#808080", av
   row.innerHTML = `
     <input class="mat-name" value="${escapeHtml(name)}" data-label-key="materialName" aria-label="${t("materialName")}">
     <input class="mat-color" type="color" value="${item.color}" data-label-key="materialColor" aria-label="${t("materialColor")}">
-    <input class="mat-available" type="number" min="0" step="0.01" value="${item.available}" data-label-key="availableKg" aria-label="${t("availableKg")}">
-    <input class="mat-strength" type="number" min="0.01" step="0.1" value="${item.strength}" data-label-key="relativeTintStrength" aria-label="${t("relativeTintStrength")}">
-    <input class="mat-cost" type="number" min="0" step="0.01" value="${item.cost}" data-label-key="costPerKgLabel" aria-label="${t("costPerKgLabel")}">
-    <input class="mat-resin" type="radio" name="resin"${item.resin ? " checked" : ""} data-label-key="isResin" aria-label="${t("isResin")}">
+    <label class="mat-field"><span data-i18n="available">${t("available")}</span><input class="mat-available" type="number" min="0" step="0.01" value="${item.available}" data-label-key="availableKg" aria-label="${t("availableKg")}"></label>
+    <label class="mat-field"><span data-i18n="strength">${t("strength")}</span><input class="mat-strength" type="number" min="0.01" step="0.1" value="${item.strength}" data-label-key="relativeTintStrength" aria-label="${t("relativeTintStrength")}"></label>
+    <label class="mat-field"><span data-i18n="costPerKg">${t("costPerKg")}</span><input class="mat-cost" type="number" min="0" step="0.01" value="${item.cost}" data-label-key="costPerKgLabel" aria-label="${t("costPerKgLabel")}"></label>
+    <label class="mat-field"><span data-i18n="resinColumn">${t("resinColumn")}</span><input class="mat-resin" type="radio" name="resin"${item.resin ? " checked" : ""} data-label-key="isResin" aria-label="${t("isResin")}"></label>
     <button class="remove" type="button" data-i18n="removeMaterial" data-i18n-attribute="aria-label" aria-label="Remove material">×</button>`;
   row.querySelector(".mat-name").addEventListener("input", () => { row.dataset.nameKey = ""; });
   row.querySelector(".remove").addEventListener("click", () => {

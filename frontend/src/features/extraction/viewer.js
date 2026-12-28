@@ -99,6 +99,12 @@ roiSelection.addEventListener("pointerup", event => {
   analyzeImage(currentFile, roi);
   event.preventDefault();
 });
+roiSelection.addEventListener("pointercancel", () => {
+  // The system can take a touch away. Drop the half-drawn box and let the operator try again.
+  if (!targetWorkflow.snapshot().selectionMode) return;
+  clearRoiBox();
+  targetWorkflow.setRoiStart(null);
+});
 
 function renderPalette(colors, source) {
   targetWorkflow.setDisplayedPaletteSource(source);

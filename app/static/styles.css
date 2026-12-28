@@ -32,7 +32,8 @@ button { color: inherit; }
 #preview { position: absolute; width: 100%; height: 100%; object-fit: contain; display: none; background: #20221e; }
 .dropzone.has-image #preview { display: block; }.dropzone.has-image .drop-empty { display: none; }
 .roi-selection { position: absolute; inset: 0; z-index: 3; pointer-events: none; }
-.roi-selection.active { pointer-events: auto; cursor: crosshair; background: rgb(0 0 0 / 18%); }
+/* Without touch-action, a finger scrolls the dialog and the browser cancels the selection. */
+.roi-selection.active { pointer-events: auto; touch-action: none; cursor: crosshair; background: rgb(0 0 0 / 18%); }
 #roiBox { position: absolute; display: none; border: 2px solid var(--acid); background: rgb(215 255 69 / 12%); box-shadow: 0 0 0 9999px rgb(0 0 0 / 28%); }
 .roi-selection.has-box #roiBox { display: block; }
 .scan-line { display: none; position: absolute; left: 0; right: 0; height: 2px; background: var(--acid); box-shadow: 0 0 20px var(--acid); animation: scan 1.3s ease-in-out infinite; }
@@ -67,6 +68,8 @@ button { color: inherit; }
 .batch-row + .batch-row { padding-top: 20px; }
 .table-head, .material-row { display: grid; grid-template-columns: 1.5fr .55fr .85fr .7fr .85fr .5fr 26px; gap: 8px; align-items: center; }
 .table-head { color: #71746c; padding: 22px 0 9px; font-size: 8px; }
+/* The table head names the columns. Narrow screens hide it and show these labels instead. */
+.mat-field { display: contents; }.mat-field span { display: none; }
 .material-row { padding: 9px 0; border-top: 1px solid #292c27; }
 .material-row input { min-width: 0; width: 100%; height: 36px; background: #232620; color: white; border: 1px solid #3e413a; outline: 0; padding: 0 9px; font-size: 11px; }
 .material-row input:focus { border-color: var(--acid); }.material-row input[type=color] { padding: 3px; cursor: pointer; }.material-row input[type=radio] { width: 16px; height: 16px; margin: 0; padding: 0; color-scheme: dark; accent-color: var(--acid); cursor: pointer; }
@@ -99,7 +102,6 @@ button { color: inherit; }
 }
 @media (max-width: 520px) {
   .workspace { padding-left: 14px; padding-right: 14px; }.analysis-panel, .material-card, .result-card { padding: 20px; }.metrics { grid-template-columns: 1fr 1fr; }.metrics div:last-child { display: none; }
-  .table-head { display: none; }.material-row { grid-template-columns: 1fr 36px 50px 40px 48px 24px 18px; gap: 4px; }.material-row input { padding: 0 4px; font-size: 8px; }
 }
 
 .lab-assistant { max-width: 1220px; margin: 0 auto 54px; padding: 0 24px; }
