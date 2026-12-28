@@ -86,11 +86,12 @@ export function jobsView(state, app) {
       <thead><tr><th>${t("recCode")}</th><th>${t("recCustomer")}</th><th>${t("recColor")}</th><th>${t("recResin")}</th>
         <th class="n">${t("recRounds")}</th><th class="n">${t("recLatest")}</th><th>${t("recStatus")}</th><th>${t("recCreated")}</th></tr></thead>
       <tbody>${jobs.map(job => html`<tr>
-        <th scope="row"><a href=${"#/job/" + job.id}>${job.code}</a></th><td>${job.customer_code || "—"}</td>
-        <td>${job.color_name || "—"}</td><td>${job.resin || "—"}</td><td class="n">${job.sample_count}</td>
-        <td class="n">${job.latest_delta_e === null ? "—" : html`${job.latest_delta_e.toFixed(2)} <small>/ ${job.tolerance}</small>`}</td>
-        <td><span class="status" data-decision=${job.accepted ? "accepted" : "draft"}>${t(job.accepted ? "rec_accepted" : "recOpen")}</span></td>
-        <td>${day(job.created_at)}</td></tr>`)}</tbody></table></div>`
+        <th scope="row"><a href=${"#/job/" + job.id}>${job.code}</a></th><td data-label=${t("recCustomer")}>${job.customer_code || "—"}</td>
+        <td data-label=${t("recColor")}>${job.color_name || "—"}</td><td data-label=${t("recResin")}>${job.resin || "—"}</td>
+        <td class="n" data-label=${t("recRounds")}>${job.sample_count}</td>
+        <td class="n" data-label=${t("recLatest")}>${job.latest_delta_e === null ? "—" : html`${job.latest_delta_e.toFixed(2)} <small>/ ${job.tolerance}</small>`}</td>
+        <td class="job-status"><span class="status" data-decision=${job.accepted ? "accepted" : "draft"}>${t(job.accepted ? "rec_accepted" : "recOpen")}</span></td>
+        <td data-label=${t("recCreated")}>${day(job.created_at)}</td></tr>`)}</tbody></table></div>`
       : html`<p class="note">${t("recNoMatch")}</p>`}`,
   html`${backup}<a class="button primary" href="#/new">${t("recNewJob")}</a>`);
 }
@@ -212,10 +213,10 @@ export function sampleView(state, app) {
           const bind = key => event => { item[key] = event.target.value; app.edited(); };
           const mass = Number(item.mass_g);
           return html`<div class="material" role="group" aria-label=${t("recMaterial") + " " + (index + 1)}>
-            <input aria-label=${t("recMaterial")} placeholder=${t("recMaterial")} maxlength="80" ?required=${Boolean(filled)} .value=${live(item.material)} @input=${bind("material")} autocomplete="off">
-            <input aria-label=${t("recLot")} placeholder=${t("recLot")} maxlength="80" .value=${live(item.lot)} @input=${bind("lot")} autocomplete="off">
-            <input aria-label=${t("recMass")} placeholder=${t("recMass")} type="number" step="any" min="0.000001" ?required=${Boolean(filled)} .value=${live(item.mass_g)} @input=${bind("mass_g")}>
-            <output>${mass > 0 && total ? formatShare(mass / total * 100) : "—"}</output>
+            <label><span>${t("recMaterial")}</span><input maxlength="80" ?required=${Boolean(filled)} .value=${live(item.material)} @input=${bind("material")} autocomplete="off" aria-label=${t("recMaterial")}></label>
+            <label><span>${t("recLot")}</span><input maxlength="80" .value=${live(item.lot)} @input=${bind("lot")} autocomplete="off" aria-label=${t("recLot")}></label>
+            <label><span>${t("recMass")}</span><input type="number" step="any" min="0.000001" ?required=${Boolean(filled)} .value=${live(item.mass_g)} @input=${bind("mass_g")} aria-label=${t("recMass")}></label>
+            <output data-label=${t("share")}>${mass > 0 && total ? formatShare(mass / total * 100) : "—"}</output>
             ${locked ? nothing : html`<button type="button" class="quiet" aria-label=${t("recRemove") + " " + (item.material || index + 1)}
               @click=${() => { draft.materials.splice(index, 1); if (!draft.materials.length) draft.materials.push(blankMaterial()); app.edited(); }}>×</button>`}</div>`;
         })}
