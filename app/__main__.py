@@ -89,7 +89,7 @@ def main() -> None:
     from app.records.store import database_path
 
     log = start_logging(database_path().parent / "logs")
-    print(f"Chromix: {address}/records\nRecords file: {database_path()}\nLog: {log or 'terminal only'}\nPress Ctrl+C to stop.")
+    print(f"Chromix: {address}/records\nRecords file: {database_path()}\nLog: {log or 'terminal only'}\nPress Ctrl+C or close this window to stop.")
     # An answer still streaming must not keep the program from closing.
     uvicorn.run(
         app, host="127.0.0.1", port=options.port, log_config=None, log_level="warning", access_log=False,

@@ -2,6 +2,23 @@
 
 This guide is for whoever sets up and looks after Chromix on the factory computer.
 
+## Install on Windows without the command line
+
+Chromix needs 64-bit Windows 10 or later. `Chromix-Setup.exe` contains everything except
+the assistant's model, and needs no administrator rights.
+
+1. Open `Chromix-Setup.exe`. Windows may warn about an unknown publisher, because the
+   installer is not signed. Choose **More info**, then **Run anyway**, only if the file came
+   from someone you trust.
+2. Start Chromix from its desktop icon. The shade records open in the browser.
+3. Keep the Chromix window open while you work. Close it to stop.
+
+To update, close Chromix and open the newer installer. Updating or uninstalling keeps the
+records, which are in the `Chromix` folder of your user folder.
+
+The assistant also needs a model. Install [Ollama](https://ollama.com) and the default model
+as below, or choose a cloud model in Settings.
+
 ## Before the first shift
 
 1. Install [uv](https://docs.astral.sh/uv/) and [Ollama](https://ollama.com), then get the default model:

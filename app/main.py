@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import mimetypes
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -12,6 +13,10 @@ from app.api.routes import agent, extraction, formulation, lab, models, records
 from app.formulation.runtime import formulation_runtime
 
 BASE_DIR = Path(__file__).resolve().parent
+
+# Windows lets other programs change these types. A script sent as plain text would not run.
+for suffix, media_type in ((".js", "text/javascript"), (".css", "text/css"), (".woff2", "font/woff2")):
+    mimetypes.add_type(media_type, suffix)
 
 app = FastAPI(
     title="Chromix API",
