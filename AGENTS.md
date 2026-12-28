@@ -98,6 +98,14 @@ History uses short, imperative commit subjects such as `Fix formulation defects 
 
 Pull requests should explain the purpose and user impact, list validation commands, and link relevant issues. Include screenshots for interface changes and example request/response payloads for API changes. Call out any modification to color-model assumptions or production-calibration requirements.
 
+## Continuous Integration
+
+`.github/workflows/ci.yml` runs the Python tests on each supported version, runs the
+frontend tests, fails when `app/static/` does not match a fresh build, and starts the
+built wheel. `codeql.yml` scans the code. Dependabot proposes weekly updates. When one
+changes a frontend package, rebuild and commit `app/static/` on its branch. Pin actions
+to a full commit SHA with the version in a comment.
+
 ## Security & Data Handling
 
 Preserve upload size, pixel-count, MIME-type, and numeric-bound validation. Do not commit customer images, proprietary pigment recipes, credentials, databases, or production measurement data. Point `CHROMIX_DATA` at a temporary folder when testing. Treat formulation output as an estimate unless it is calibrated against measured samples.
