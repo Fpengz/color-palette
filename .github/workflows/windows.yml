@@ -1,0 +1,92 @@
+name: Windows installer
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+    paths:
+      - packaging/windows/**
+      - app/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/windows.yml
+  pull_request:
+    paths:
+      - packaging/windows/**
+      - app/**
+      - pyproject.toml
+      - uv.lock
+      - .github/workflows/windows.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  installer:
+    name: Build and try the installer
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: "3.12"
+          enable-cache: true
+      - run: uv run --no-project python packaging/windows/build.py
+      - name: Install, start, update and uninstall it
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $app = "$env:LOCALAPPDATA\Programs\Chromix"
+          $quiet = "/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART"
+          function Invoke-Setup($file) {
+            $setup = Start-Process $file -ArgumentList $quiet -Wait -PassThru
+            if ($setup.ExitCode -ne 0) { throw "$file ended with code $($setup.ExitCode)" }
+          }
+          function Invoke-Check {
+            uv run --no-project python packaging/windows/check.py "$app\Chromix.cmd"
+            if ($LASTEXITCODE -ne 0) { throw "The installed Chromix does not work" }
+          }
+          Invoke-Setup dist\Chromix-Setup.exe
+          foreach ($folder in "Desktop", "Programs") {
+            $icon = Join-Path ([Environment]::GetFolderPath($folder)) "Chromix.lnk"
+            if (-not (Test-Path $icon)) { throw "Missing $icon" }
+          }
+          Invoke-Check
+          Invoke-Setup dist\Chromix-Setup.exe
+          Invoke-Check
+          Invoke-Setup "$app\unins000.exe"
+          # The uninstaller finishes from a copy of itself.
+          for ($i = 0; (Test-Path $app) -and $i -lt 60; $i++) { Start-Sleep 1 }
+          if (Test-Path $app) { Get-ChildItem $app; throw "Uninstalling left files behind" }
+          "Installer: {0:N0} MB" -f ((Get-Item dist\Chromix-Setup.exe).Length / 1MB)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Chromix-Setup
+          path: dist/Chromix-Setup.exe
+          retention-days: 14
+
+  release:
+    name: Draft a release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --repo "$REPO" --name Chromix-Setup
+          gh release create "$TAG" Chromix-Setup.exe --repo "$REPO" --verify-tag --draft --generate-notes --title "Chromix $TAG"

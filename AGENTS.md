@@ -16,6 +16,7 @@ before adding features.
 - `app/records/` stores shade jobs and samples in SQLite, keeps a daily copy, reads reflectance text and calculates results. `app/__main__.py` is the `chromix` launcher and its `--check`.
 - `app/agent/` runs the assistant. `prompt.py` holds its rules, `loop.py` streams model turns and tool calls, `toolbox.py` holds the tools, `grounding.py` ties every number to the operator, workspace or a tool result, `amounts.py` reads doses and machine settings in English and Chinese text for it, `advice.py` catches advice that points the wrong way or skips the trial, `names.py` keeps the shop's material names, `resin.py` answers questions about the minimum resin share, `complaint.py` asks for readings when a part looks off, `swatches.py` reads which photo color is meant, `trial_notes.py` drafts trial notes, and `model_client.py` handles providers. Score changes to prompts, tools or models with `evals/`. `app/vision.py` handles local image descriptors and optional captions.
 - `app/logs.py` writes the local log. Log codes, counts and timings, never questions, answers, recipes or keys.
+- `packaging/windows/` builds `Chromix-Setup.exe`, which carries its own Python. `check.py` tries an installed copy.
 - `example/` holds sample images and materials. `docs/` holds user guides, the roadmap, decisions and protocols.
 
 Keep color science and optimization in domain modules. Routes validate input,
@@ -102,7 +103,9 @@ Pull requests should explain the purpose and user impact, list validation comman
 
 `.github/workflows/ci.yml` runs the Python tests on each supported version, runs the
 frontend tests, fails when `app/static/` does not match a fresh build, and starts the
-built wheel. `codeql.yml` scans the code. Dependabot proposes weekly updates. When one
+built wheel. `windows.yml` builds the Windows installer, installs it, uses it and removes
+it. Pushing a tag such as `v0.1.0` also drafts a release with the installer. Keep the tag
+equal to `version` in `pyproject.toml`. `codeql.yml` scans the code. Dependabot proposes weekly updates. When one
 changes a frontend package, rebuild and commit `app/static/` on its branch. Pin actions
 to a full commit SHA with the version in a comment.
 

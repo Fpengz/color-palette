@@ -28,3 +28,11 @@ def test_pages_cannot_be_framed_and_are_checked_for_updates(path):
 
 def test_the_api_reference_can_load_its_viewer():
     assert "content-security-policy" not in client.get("/docs").headers
+
+
+@pytest.mark.parametrize("path,media_type", [
+    ("app.js", "text/javascript"), ("agent.css", "text/css"), ("manrope.woff2", "font/woff2"),
+])
+def test_browsers_accept_the_file_types(path, media_type):
+    """Windows can call scripts plain text, and nosniff then stops the pages from working."""
+    assert client.get("/static/" + path).headers["content-type"].split(";")[0] == media_type

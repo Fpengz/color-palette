@@ -8,6 +8,8 @@ It runs on one computer. Shade records stay in a local database.
 
 ## Run locally
 
+On Windows, the [installer](docs/operations.md#install-on-windows-without-the-command-line) needs no command line.
+
 Install [uv](https://docs.astral.sh/uv/), then run:
 
 ```bash
